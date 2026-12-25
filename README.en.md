@@ -34,9 +34,27 @@ This repository is a fork of [Acer90/SamsungTizen](https://github.com/Acer90/Sam
    `https://github.com/roe1974/SamsungTizen`
 4. Create a "SamsungTizen" instance. The module creates the required Multicast Socket itself.
 
-Some button messages in the instance are in German only.
+## Setup
 
-On the first key command the TV asks for permission. Confirm with the remote control.
+You need these values:
+
+| Value | Needed for | Where to find it |
+|---|---|---|
+| **IP address** | always | network status on the TV or in your router. Assign it permanently in the router |
+| **MAC address** | switching on | network status on the TV or in your router, format `AA:BB:CC:DD:EE:FF`. LAN and Wi-Fi have different addresses: use the one of the active connection |
+| **Device ID** (`deviceId`) | input only | [my.smartthings.com/advanced](https://my.smartthings.com/advanced) → Devices → your TV. The TV must be registered in the SmartThings app first |
+| **SmartThings token** | input only | [account.smartthings.com/tokens](https://account.smartthings.com/tokens), with read and execute permissions for devices. New tokens are valid for 24 hours only, see above |
+
+Power, volume and mute work without device ID and token. Leave both fields empty in that case.
+
+If you use homebridge-samsung-tizen, all four values are in its `config.json`: `ip`, `mac`, `deviceId` and `apiKey`.
+
+1. Enter IP and MAC address, for the input also device ID and token.
+2. Optionally name the inputs, e.g. "Apple TV". The names appear in the variable "Input".
+3. Tick "Active" and apply.
+4. Test "Switch off" or "Switch on" in the instance. On the first key command the TV asks for permission, confirm with the remote control.
+
+Some button messages in the instance are in German only.
 
 **Never publish your SmartThings token**, not even in screenshots or bug reports.
 

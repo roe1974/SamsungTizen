@@ -36,13 +36,23 @@ Dieses Repository ist ein Fork von [Acer90/SamsungTizen](https://github.com/Acer
 
 ## Einrichten
 
-| Feld | Bedeutung |
-|---|---|
-| IP-Adresse, MAC-Adresse | des Fernsehers. Die MAC-Adresse wird zum Einschalten gebraucht |
-| Zugangsschlüssel, Geräte-ID | SmartThings-Token und `deviceId` des Fernsehers, nur für den Eingang. Leer lassen, wenn nicht verwendet |
-| Namen der Eingänge | erscheinen in der Variable „Input“, z. B. „Apple TV“ |
+Diese Angaben werden gebraucht:
 
-Beim ersten Tastenbefehl fragt der Fernseher um Erlaubnis. Diese Abfrage mit der Fernbedienung bestätigen.
+| Angabe | Wofür | Woher |
+|---|---|---|
+| **IP-Adresse** | immer | am Fernseher im Netzwerkstatus oder im Router. Im Router fest vergeben |
+| **MAC-Adresse** | zum Einschalten | am Fernseher im Netzwerkstatus oder im Router, Format `AA:BB:CC:DD:EE:FF`. LAN und WLAN haben verschiedene Adressen: die der verwendeten Verbindung nehmen |
+| **Geräte-ID** (`deviceId`) | nur für den Eingang | [my.smartthings.com/advanced](https://my.smartthings.com/advanced) → Devices → Fernseher. Er muss vorher in der SmartThings-App angemeldet sein |
+| **SmartThings-Token** | nur für den Eingang | [account.smartthings.com/tokens](https://account.smartthings.com/tokens), mit Leserechten und Ausführungsrechten für Geräte. Neue Tokens gelten nur 24 Stunden, siehe oben |
+
+Ohne Geräte-ID und Token funktionieren Ein/Aus, Lautstärke und Stumm trotzdem. Die beiden Felder dann leer lassen.
+
+Wer homebridge-samsung-tizen verwendet, findet alle vier Werte in der `config.json`: `ip`, `mac`, `deviceId` und `apiKey`.
+
+1. IP- und MAC-Adresse eintragen, für den Eingang auch Geräte-ID und Token.
+2. Bei Bedarf Namen für die Eingänge vergeben, z. B. „Apple TV“. Sie erscheinen in der Variable „Input“.
+3. „Aktiv“ einschalten und übernehmen.
+4. „Ausschalten“ oder „Einschalten“ in der Instanz testen. Beim ersten Tastenbefehl fragt der Fernseher um Erlaubnis, das mit der Fernbedienung bestätigen.
 
 **Den SmartThings-Token nie veröffentlichen**, auch nicht in Screenshots oder Fehlerberichten.
 
