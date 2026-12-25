@@ -1,30 +1,101 @@
-[![Version](https://img.shields.io/badge/Symcon-PHPModul-red.svg)](https://www.symcon.de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/)
-[![Version](https://img.shields.io/badge/Modul%20Version-0.9-blue.svg)]()
-[![Version](https://img.shields.io/badge/Symcon%20Version-5.3%20%3E-green.svg)](https://www.symcon.de/forum/threads/30857-IP-Symcon-5-3-%28Stable%29-Changelog)
+# Samsung Tizen für IP-Symcon
 
-# Samsung Tizen
-Die Bibiliotek dient zum verteilen des Samsung Tizen im Modulstore
-Alle meine Module unter: https://github.com/Acer90/SymconModule
+[English version](README.en.md)
 
-## Dokumentation
+Steuert Samsung-Fernseher mit Tizen: **Ein/Aus und Eingang, schaltbar und mit Rückmeldung**, dazu Lautstärke und Stumm.
 
-**Inhaltsverzeichnis**
+Dieses Repository ist ein Fork von [Acer90/SamsungTizen](https://github.com/Acer90/SamsungTizen) (Swen Babenschneider). Das Modul wurde in Version 2.x weitgehend neu geschrieben, die Arbeitsweise folgt dem Homebridge-Plugin [homebridge-samsung-tizen](https://github.com/tavicu/homebridge-samsung-tizen).
 
-1. [Funktionsumfang](#1-funktionsumfang)  
-2. [Voraussetzungen](#2-voraussetzungen)  
-3. [Lizenz](#2-lizenz)
+| Funktion | Weg | Rückmeldung |
+|---|---|---|
+| Ein/Aus | lokal | sofort über SSDP, sonst alle 10 s |
+| Lautstärke, Stumm | lokal (UPnP) | alle 30 s |
+| Eingang (HDMI 1–4, TV) | SmartThings-Cloud | beim Schalten über Symcon sofort, sonst alle 30 s |
 
-## 1. Funktionsumfang
+## Bitte zuerst lesen
 
-- __SymconSamsungTizen__ ([Dokumentation](SymconSamsungTizen))  
-    Zum Steuern eines Samsung Fernsehers mit Tizen Betriebsystem.
+- **Ersatz, kein Zusatz.** Das Modul verwendet dieselben Kennungen (GUID) wie „Samsung Tizen“ aus dem Module Store und kann nicht gleichzeitig mit ihm installiert sein.
+- **Eingang nur mit SmartThings-Token.** Tokens, die seit dem 30.12.2024 erstellt werden, gelten nur 24 Stunden. Dauerhaft funktioniert der Eingang daher nur mit einem älteren Token, und auch das nur, solange Samsung diese weiter zulässt. Ein/Aus, Lautstärke und Stumm brauchen kein SmartThings.
+- **Getestet** bisher nur mit zwei Fernsehern unter Symcon 9.1 (Docker).
+- **Entfallen** gegenüber dem Original: Apps starten und auflisten, Webseite öffnen, Kanalwahl.
 
-## 2. Voraussetzungen
+## Voraussetzungen
 
- - IPS 5.0 oder höher  
+- IP-Symcon ab Version 8.0
+- Samsung-Fernseher mit Tizen (ab 2016), im selben Netz wie Symcon
+- feste IP-Adresse für den Fernseher
+- Symcon im Docker-Container: Host-Netzwerk, damit SSDP und Wake-on-LAN ankommen
 
-## 3. Lizenz
+## Installation
 
-  IPS-Modul:  
-  [GNU GENERAL PUBLIC LICENSE](http://www.gnu.org/licenses/)  
- 
+1. **Backup von Symcon erstellen.**
+2. Ist „Samsung Tizen“ aus dem Module Store installiert, dieses zuerst entfernen.
+3. In der Kern-Instanz „Modules“ (Module Control) diese Adresse hinzufügen:
+   `https://github.com/roe1974/SamsungTizen`
+4. Eine Instanz „SamsungTizen“ anlegen. Den nötigen Multicast Socket legt das Modul selbst an.
+
+## Einrichten
+
+| Feld | Bedeutung |
+|---|---|
+| IP-Adresse, MAC-Adresse | des Fernsehers. Die MAC-Adresse wird zum Einschalten gebraucht |
+| Zugangsschlüssel, Geräte-ID | SmartThings-Token und `deviceId` des Fernsehers, nur für den Eingang. Leer lassen, wenn nicht verwendet |
+| Namen der Eingänge | erscheinen in der Variable „Input“, z. B. „Apple TV“ |
+
+Beim ersten Tastenbefehl fragt der Fernseher um Erlaubnis. Diese Abfrage mit der Fernbedienung bestätigen.
+
+**Den SmartThings-Token nie veröffentlichen**, auch nicht in Screenshots oder Fehlerberichten.
+
+## Variablen
+
+| Name | Typ | |
+|---|---|---|
+| Status | Boolean | zeigt ein/aus und schaltet |
+| Input | Integer | 0 = aus, unbekannt oder TV-App · 8–11 = HDMI 1–4 · 14 = TV |
+| Volume | Integer | 0–100 |
+| Mute | Boolean | |
+
+Geschaltet wird mit `RequestAction($VariablenID, $Wert)`.
+
+## PHP-Befehle
+
+```php
+SamsungTizen_SetPower($id, true);              // ein/aus, schaltet nur, wenn nötig
+SamsungTizen_TogglePower($id);
+SamsungTizen_SetInput($id, 'HDMI2');           // HDMI1 … HDMI4, digitalTv
+SamsungTizen_SendKeys($id, 'KEY_HOME;KEY_UP'); // Tasten, mit Strichpunkt getrennt
+SamsungTizen_WakeUp($id);                      // nur Wake-on-LAN
+SamsungTizen_UpdateStatus($id);                // Eingang und Lautstärke jetzt abfragen
+SamsungTizen_CheckPower($id);                  // Ein/Aus jetzt prüfen
+SamsungTizen_ResetKey($id);                    // Verbindungs-Token löschen
+```
+
+## Umstieg vom Original
+
+- Modul-GUID, Präfix und Idents sind unverändert.
+- „Status“, „Input“, „Volume“ und „Mute“ werden weiterverwendet. **„Starten“ wird automatisch gelöscht**, geschaltet wird jetzt über „Status“. Skripte und Visualisierungen vorher anpassen.
+- „Token“, „Apps“, „RunningApp“ und „Channel“ werden nicht mehr gebraucht und lassen sich mit einem Knopf in der Instanz löschen.
+- Der alte WebSocket Client wird nicht mehr verwendet. Hängt nichts anderes daran, kann er gelöscht werden.
+
+## Fehlersuche
+
+Das Modul schreibt nichts ins Meldungslog. Einzelheiten stehen im Debug-Fenster der Instanz.
+
+- **Fernseher geht nicht an:** MAC-Adresse prüfen und am Fernseher das Einschalten über das Netzwerk erlauben.
+- **Rückmeldung kommt erst nach 10 s:** SSDP kommt nicht an. Docker-Netzwerk und Multicast im Netz prüfen.
+- **Eingang bleibt auf „–“:** Token abgelaufen oder Geräte-ID falsch, siehe Status der Instanz.
+
+## Änderungen
+
+**2.1** (Dezember 2026, roe1974)
+- „Status“ schaltet und zeigt an, „Starten“ entfällt
+- Zustand wird direkt vor KEY_POWER geprüft (wichtig, wenn ein Gerät den Fernseher über HDMI-CEC mitschaltet)
+
+**2.0** (Dezember 2026, roe1974)
+- Neu geschrieben: Ein/Aus lokal mit SSDP-Rückmeldung, Eingang über SmartThings, Lautstärke und Stumm über UPnP
+
+Die Versionen davor stammen von Swen Babenschneider.
+
+## Lizenz
+
+[GNU General Public License v3.0](LICENSE), wie das Original. Dieses Projekt steht in keiner Verbindung zu Samsung oder Symcon.

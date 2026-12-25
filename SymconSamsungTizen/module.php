@@ -1,722 +1,861 @@
 <?php
 
+/*
+ * SamsungTizen 2.1 – Samsung-Fernseher: Ein/Aus und Eingang mit Rückmeldung
+ *
+ * Umbau des Moduls „Samsung Tizen“ von Swen Babenschneider (Acer90/SamsungTizen, GPL-3.0).
+ * Geändert von roe1974, Dezember 2026: https://github.com/roe1974/SamsungTizen (Lizenz unverändert GPL-3.0).
+ * Arbeitsweise nach dem Vorbild von homebridge-samsung-tizen 6.3 (Octavian Ruda, MIT):
+ *   Ein/Aus lesen     lokal: SSDP-Meldungen des Fernsehers (kommen sofort) + regelmäßige Abfrage http://<TV>:8001/api/v2/
+ *   Einschalten       lokal: Wake-on-LAN, im Standby KEY_POWER
+ *   Ausschalten       lokal: KEY_POWER – nur, wenn der Fernseher wirklich läuft
+ *   Eingang           SmartThings-Cloud (persönlicher Zugangsschlüssel): lesen und gezielt setzen
+ *   Lautstärke/Stumm  lokal: UPnP (Port 9197)
+ *
+ * GUID, Präfix und Idents sind unverändert – bestehende Instanzen und Variablen-IDs bleiben erhalten.
+ * Schreibt nichts ins Symcon-Meldungslog, nur in die Debug-Ausgabe der Instanz.
+ */
 class SamsungTizen extends IPSModule
 {
-    // Buffer sind immer String. Kovertierungen durch integer, float oder bool können Probleme verursachen.
-    // Also wird mit serialize immer alles typensicher in einen String gewandelt.
-    protected function SetBuffer($Name, $Daten)
-    {
-        parent::SetBuffer($Name, serialize($Daten));
-    }
-    protected function GetBuffer($Name)
-    {
-        return unserialize(parent::GetBuffer($Name));
-    }
+    private const GUID_MULTICAST = '{BAB408E0-0A0F-48C3-B14E-9FB2FA81F66A}';
+    private const ST_BASIS = 'https://api.smartthings.com/v1/devices/';
+    private const WS_NAME = 'IPSymconTizen';      // wie im alten Modul – sonst fragt der Fernseher neu um Erlaubnis
+
+    // Werte der Variable „Input“ => Bezeichnung bei SmartThings (Zahlen wie im alten Modul)
+    private const EINGAENGE = [8 => 'HDMI1', 9 => 'HDMI2', 10 => 'HDMI3', 11 => 'HDMI4', 14 => 'digitalTv'];
+    private const ALTE_VARIABLEN = ['VariableToken', 'VariableApps', 'VariableAppRunning', 'VariableChannel'];
+
+    private const SPERRE_EIN = 25;                // s: so lange darf das Hochfahren dauern
+    private const SPERRE_AUS = 8;                 // s: so lange darf das Ausschalten dauern
+    private const NACHLAUF = 20;                  // s: ältere Modelle antworten nach dem Ausschalten noch rund 17 s
 
     public function Create()
     {
         parent::Create();
-        $this->SendDebug(__FUNCTION__, '', 0);
 
-        // Alt / Neu Vergleich für die ParentId
-        $this->SetBuffer("OldParent", 0);
-
-        //Profile erstellen
-        if (!IPS_VariableProfileExists("SamsungTizen.Apps")){
-            IPS_CreateVariableProfile("SamsungTizen.Apps", 1);
-        }
-
-        if (!IPS_VariableProfileExists("SamsungTizen.Sources")){
-            IPS_CreateVariableProfile("SamsungTizen.Sources", 1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 0, "INPUT1", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 1, "INPUT2", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 2, "INPUT3", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 3, "INPUT4", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 4, "INPUT5", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 5, "VIDEO1", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 6, "VIDEO2", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 7, "VIDEO3", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 8, "HDMI1", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 9, "HDMI2", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 10, "HDMI3", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 11, "HDMI4", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 12, "HDMI5", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 13, "INPUT6", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 14, "TV", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 15, "INPUT7", "", -1);
-            IPS_SetVariableProfileAssociation("SamsungTizen.Sources", 16, "INPUT8", "", -1);
-        }
-
-        // Modul-Eigenschaftserstellung
-        $this->RegisterPropertyBoolean("Active", false);
-
-        $this->RegisterPropertyString("IPAddress", "192.168.178.1");
-        $this->RegisterPropertyString("MACAddress", "aa:bb:cc:00:11:22");
+        $this->RegisterPropertyBoolean('Active', false);
+        $this->RegisterPropertyString('IPAddress', '');
+        $this->RegisterPropertyString('MACAddress', '');
         $this->RegisterPropertyString('BroadcastAddress', '');
-        $this->RegisterPropertyInteger("Interval", 10);
-        $this->RegisterPropertyInteger("Sleep", 1000);
-        $this->RegisterPropertyBoolean("UseSSL", true);
+        $this->RegisterPropertyBoolean('UseSSL', true);
+        $this->RegisterPropertyInteger('Interval', 10);
+        $this->RegisterPropertyInteger('Sleep', 400);
 
-        $this->RegisterVariableString('VariableToken', 'Token', "", 0);
-        $this->RegisterVariableBoolean("VariableOnline", "Status", "~Switch", 0);
-        $this->RegisterVariableString("VariableApps", "Apps", "", 0);
-        $this->RegisterVariableInteger("VariableAppRunning", "RunningApp", "SamsungTizen.Apps", 0);
-        $this->RegisterVariableBoolean("VariableRun", "Starten", "~Switch", 0);
-        $this->RegisterVariableInteger("VariableChannel", "Channel", "", 0);
-        $this->RegisterVariableInteger("VariableVolume", "Volume", "", 0);
-        $this->RegisterVariableBoolean("VariableMute", "Mute", "~Switch", 0);
-        $this->RegisterVariableInteger("VariableInput", "Input", "SamsungTizen.Sources", 0);
+        $this->RegisterPropertyString('STToken', '');
+        $this->RegisterPropertyString('STDeviceID', '');
+        $this->RegisterPropertyInteger('STInterval', 30);
+        $this->RegisterPropertyString('NameHDMI1', 'HDMI1');
+        $this->RegisterPropertyString('NameHDMI2', 'HDMI2');
+        $this->RegisterPropertyString('NameHDMI3', 'HDMI3');
+        $this->RegisterPropertyString('NameHDMI4', 'HDMI4');
 
-        $this->EnableAction("VariableAppRunning");
-        $this->EnableAction("VariableChannel");
-        $this->EnableAction("VariableVolume");
-        $this->EnableAction("VariableRun");
-        $this->EnableAction("VariableMute");
-        $this->EnableAction("VariableInput");
+        $this->RegisterAttributeString('Token', '');
 
-        $this->RequireParent("{D68FD31F-0E90-7019-F16C-1949BD3079EF}");
+        $this->RegisterTimer('PowerTimer', 0, 'SamsungTizen_CheckPower($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('InputTimer', 0, 'SamsungTizen_UpdateStatus($_IPS[\'TARGET\']);');
+    }
 
-        //event erstellen
-        $this->RegisterTimer("CheckOnline", 0, 'SamsungTizen_CheckOnline($_IPS[\'TARGET\']);');
-
+    public function Destroy()
+    {
+        parent::Destroy();
+        if (!IPS_InstanceExists($this->InstanceID) && IPS_VariableProfileExists($this->Profil())) {
+            IPS_DeleteVariableProfile($this->Profil());
+        }
     }
 
     public function ApplyChanges()
     {
-        $this->RegisterMessage(0, 10001 /* IPS_KERNELSTARTED */);
-        // Diese Zeile nicht löschen
+        $this->RegisterMessage(0, IPS_KERNELSTARTED);
         parent::ApplyChanges();
-        $this->SendDebug(__FUNCTION__, '', 0);
 
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $this->RegisterVariableString('VariableToken', 'Token', "", 0);
-        $this->RegisterVariableBoolean("VariableOnline", "Status", "~Switch", 0);
-        $this->SetValue("VariableOnline", false);
-        $this->RegisterVariableString("VariableApps", "Apps", "", 0);
-        $this->RegisterVariableInteger("VariableAppRunning", "RunningApp", "SamsungTizen.Apps", 0);
-        $this->RegisterVariableBoolean("VariableRun", "Starten", "~Switch", 0);
-        $this->RegisterVariableInteger("VariableChannel", "Channel", "", 0);
-        $this->RegisterVariableInteger("VariableVolume", "Volume", "", 0);
-        $this->RegisterVariableBoolean("VariableMute", "Mute", "~Switch", 0);
-        $this->RegisterVariableInteger("VariableInput", "Input", "", 0);
-
-        $this->EnableAction("VariableAppRunning");
-        $this->EnableAction("VariableChannel");
-        $this->EnableAction("VariableVolume");
-        $this->EnableAction("VariableRun");
-        $this->EnableAction("VariableMute");
-        $this->EnableAction("VariableInput");
-
-        $this->RegisterMessage($this->InstanceID, 11101 /* FM_CONNECT */);
-        $this->RegisterMessage($this->InstanceID, 11102 /* FM_DISCONNECT */);
-        if (IPS_GetKernelRunlevel() == 10103 /* KR_READY */) {
-            $this->RegisterParent();
-            $this->UpdateConfigurationForParent();
+        $this->ProfilAnlegen();
+        $this->RegisterVariableBoolean('VariableOnline', 'Status', '~Switch', 0);
+        $this->RegisterVariableInteger('VariableInput', 'Input', $this->Profil(), 0);
+        $this->RegisterVariableInteger('VariableVolume', 'Volume', '', 0);
+        $this->RegisterVariableBoolean('VariableMute', 'Mute', '~Switch', 0);
+        foreach (['VariableOnline', 'VariableInput', 'VariableVolume', 'VariableMute'] as $ident) {
+            $this->EnableAction($ident);
         }
 
-        $this->SetStatus(102);
-    }
-
-    /**
-     * Ermittelt den Parent und verwaltet die Einträge des Parent im MessageSink
-     * Ermöglicht es das Statusänderungen des Parent empfangen werden können.
-     *
-     * @access protected
-     * @return int ID des Parent.
-     */
-    protected function RegisterParent()
-    {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $OldParentId = $this->GetBuffer("OldParent");
-        $ParentId = @IPS_GetInstance($this->InstanceID)['ConnectionID'];
-        if ($ParentId <> $OldParentId) {
-            if ($OldParentId > 0) {
-                $this->UnregisterMessage($OldParentId, 10505 /* IM_CHANGESTATUS */);
-            }
-            if ($ParentId > 0) {
-                $this->RegisterMessage($ParentId, 10505 /* IM_CHANGESTATUS */);
-            } else {
-                $ParentId = 0;
-            }
-            $this->SetBuffer("OldParent", $ParentId);
+        // „Starten“ gibt es seit 2.1 nicht mehr: geschaltet und angezeigt wird über „Status“
+        if ($this->VarID('VariableRun') > 0) {
+            $this->UnregisterVariable('VariableRun');
         }
-        return $ParentId;
+
+        // Token des alten Moduls übernehmen (dann ist keine neue Freigabe am Fernseher nötig)
+        if ($this->ReadAttributeString('Token') === '' && ($id = $this->VarID('VariableToken')) > 0) {
+            $this->WriteAttributeString('Token', trim((string) GetValue($id)));
+        }
+
+        $ip = $this->ReadPropertyString('IPAddress');
+        $this->SetSummary($ip);
+        // Von den vielen SSDP-Meldungen im Netz nur die dieses Fernsehers durchlassen
+        $this->SetReceiveDataFilter('.*"ClientIP":"' . preg_quote($ip) . '".*');
+
+        if (IPS_GetKernelRunlevel() !== KR_READY) {
+            return;                                                  // weiter in MessageSink nach dem Start
+        }
+
+        foreach (['Bye', 'Alive', 'Nachlauf', 'Sperre', 'SperreWert', 'Fehler', 'StPause', 'StBefehl'] as $b) {
+            $this->Merke($b, 0);
+        }
+
+        if (!$this->ReadPropertyBoolean('Active') || $ip === '') {
+            $this->SetTimerInterval('PowerTimer', 0);
+            $this->SetTimerInterval('InputTimer', 0);
+            $this->SetStatus(IS_INACTIVE);
+            return;
+        }
+
+        $this->MulticastEinrichten();
+        $this->SetStatus(IS_ACTIVE);
+        $this->SetTimerInterval('PowerTimer', 500);
+        $this->SetTimerInterval('InputTimer', $this->GetValue('VariableOnline') ? 3000 : 0);
     }
 
-    /**
-     * Diese Funktion Dient zum Starten des Fernsehers über WoL
-     *
-     * function from Kais more info at https://github.com/Schnittcher/IPS-DeviceMonitor/blob/master/libs/helper.php
-     * Thx at Kais to allow me to use this Code for this Module
-     *
-     * @return void
-     **/
-    public function WakeUp()
+    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-
-        if ($this->ReadPropertyString('BroadcastAddress') != '' && $this->ReadPropertyString('MACAddress') != '') {
-            $addr = $this->ReadPropertyString('BroadcastAddress');
-            $addr_byte = explode(':', $this->ReadPropertyString('MACAddress'));
-            $hw_addr = '';
-            for ($a = 0; $a < 6; $a++) {
-                $hw_addr .= chr(hexdec($addr_byte[$a]));
-            }
-            $msg = chr(255) . chr(255) . chr(255) . chr(255) . chr(255) . chr(255);
-            for ($a = 1; $a <= 16; $a++) {
-                $msg .= $hw_addr;
-            }
-            // send it to the broadcast address using UDP
-            $s = socket_create(AF_INET, SOCK_DGRAM, SOL_UDP);
-            if ($s == false) {
-                $this->SendDebug('Error creating socket!', 'Error code is ' . socket_last_error($s) . ' - ' . socket_strerror(socket_last_error($s)), 0);
-            } else {
-                // setting a broadcast option to socket:
-                $opt_ret = @socket_set_option($s, 1, 6, true); //geht torzdem, obwohl ein fehler ausgeben wird
-                if ($opt_ret < 0) {
-                    $this->SendDebug('setsockopt() failed, error:', strerror($opt_ret), 0);
-                }
-                $result = socket_sendto($s, $msg, strlen($msg), 0, $addr, 2050);
-                socket_close($s);
-                $this->SendDebug('Result', 'Magic Packet sent (' . $result . ') to ' . $addr . ', MAC=' . $this->ReadPropertyString('MACAddress'), 0);
-            }
-        } else {
-            $this->SendDebug(__FUNCTION__, 'Broadcast or Mac Address is missing', 0);
+        if ($Message === IPS_KERNELSTARTED) {
+            $this->ApplyChanges();
         }
     }
 
-    public function SendKeys(String $keys)
+    // Feste Einstellungen des Multicast Socket (SSDP)
+    public function GetConfigurationForParent()
     {
-        $sleep = $this->ReadPropertyInteger("Sleep");
-        $sleep = $sleep / 1000;
-        if (strpos($keys, ';') !== false) {
-            $keys_data = explode(";", $keys);
-            foreach ($keys_data as $value) {
-                $send_str = '{"method":"ms.remote.control","params":{"Cmd":"Click","DataOfCmd":"' . $value . '","Option":"false","TypeOfRemote":"SendRemoteKey"}}';
-                $this->SendDataToParent(json_encode(Array("DataID" => "{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}", "FrameTyp" => 1, "Fin" => true, "Buffer" => $send_str)));
-                $this->SendDebug(__FUNCTION__, $value, 0);
-                if($value == "KEY_VOLDOWN" || $value == "KEY_VOLUP"){
-                    sleep($sleep);
-                }else{
-                    sleep($sleep);
-                }
+        return json_encode([
+            'Open'               => $this->ReadPropertyBoolean('Active'),
+            'Host'               => '239.255.255.250',
+            'Port'               => 1900,
+            'BindIP'             => $this->LokaleIP(),
+            'BindPort'           => 1900,
+            'MulticastIP'        => '239.255.255.250',
+            'EnableBroadcast'    => false,
+            'EnableReuseAddress' => true,
+            'EnableLoopback'     => false,
+        ]);
+    }
 
+    // ------------------------------------------------------------------ Ein/Aus lesen
+
+    // SSDP: „byebye“ = schaltet gerade aus, „alive“ = ist gerade angegangen. Hier nur vormerken, geprüft wird im Timer.
+    public function ReceiveData($JSONString)
+    {
+        $d = json_decode($JSONString, true);
+        if (!is_array($d) || ($d['ClientIP'] ?? '') !== $this->ReadPropertyString('IPAddress') || !$this->ReadPropertyBoolean('Active')) {
+            return '';
+        }
+        $txt = (string) ($d['Buffer'] ?? '');
+        if (strncasecmp($txt, 'NOTIFY', 6) !== 0 || !preg_match('/^NT:\s*upnp:rootdevice\s*$/mi', $txt)) {
+            return '';
+        }
+        if (preg_match('/^NTS:\s*ssdp:byebye/mi', $txt)) {
+            $this->SendDebug('SSDP', 'byebye', 0);
+            $this->Merke('Alive', 0);
+            $this->Merke('Bye', time() + 6);
+            $this->Merke('Nachlauf', time() + self::NACHLAUF);
+            $this->SetTimerInterval('PowerTimer', 300);
+        } elseif (preg_match('/^NTS:\s*ssdp:alive/mi', $txt)) {
+            $offen = $this->Merker('Bye') > 0;
+            $this->Merke('Bye', 0);
+            $this->Merke('Nachlauf', 0);
+            if ($offen || !$this->GetValue('VariableOnline')) {
+                $this->SendDebug('SSDP', 'alive', 0);
+                $this->Merke('Alive', time() + 6);
+                $this->SetTimerInterval('PowerTimer', 300);
             }
-        } else {
-            $send_str = '{"method":"ms.remote.control","params":{"Cmd":"Click","DataOfCmd":"' . $keys . '","Option":"false","TypeOfRemote":"SendRemoteKey"}}';
-            $this->SendDataToParent(json_encode(Array("DataID" => "{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}", "FrameTyp" => 1, "Fin" => true, "Buffer" => $send_str)));
-            $this->SendDebug(__FUNCTION__, $keys, 0);
+        }
+        return '';
+    }
+
+    // Zustand prüfen und die nächste Prüfung planen (Timer; kann auch von Hand aufgerufen werden)
+    public function CheckPower()
+    {
+        if (!$this->ReadPropertyBoolean('Active') || IPS_GetKernelRunlevel() !== KR_READY) {
+            return;
+        }
+        $sem = 'SamsungTizen_Power_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($sem, 100)) {
+            $this->SetTimerInterval('PowerTimer', 1000);
+            return;
+        }
+        $bye = $this->Merker('Bye');
+        $alive = $this->Merker('Alive');
+        $weiter = 0;
+        try {
+            $weiter = $this->PowerAuswerten($this->Abfragen());
+        } finally {
+            // Kam während der Abfrage eine neue Meldung vom Fernseher, gleich noch einmal prüfen
+            if ($this->Merker('Bye') > $bye || $this->Merker('Alive') > $alive) {
+                $weiter = 300;
+            }
+            $this->SetTimerInterval('PowerTimer', $weiter > 0 ? $weiter : max(5, $this->ReadPropertyInteger('Interval')) * 1000);
+            IPS_SemaphoreLeave($sem);
         }
     }
 
-    public function UpdateApps()
+    // Rückgabe: ms bis zur nächsten Prüfung, 0 = normales Intervall
+    private function PowerAuswerten(array $p): int
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $send_str = '{"method":"ms.channel.emit","params":{"event": "ed.installedApp.get", "to":"host"}}';
-        $this->SendDataToParent(json_encode(Array("DataID" => "{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}", "FrameTyp" => 1, "Fin" => true, "Buffer" => $send_str)));
+        $jetzt = time();
+        $an = $this->IstAn($p);
+        $war = $this->GetValue('VariableOnline');
+
+        // Nach einem Schaltbefehl gilt der gewünschte Zustand, bis der Fernseher ihn bestätigt oder die Zeit um ist
+        if ($this->Merker('Sperre') > $jetzt) {
+            if ($an === ($this->Merker('SperreWert') === 1)) {
+                $this->Merke('Sperre', 0);
+                $this->Merke('Fehler', 0);
+                $this->SendDebug('Ein/Aus', 'bestätigt: ' . ($an ? 'ein' : 'aus'), 0);
+            }
+            return 1000;
+        }
+
+        if ($an) {
+            $this->Merke('Fehler', 0);
+            if ($war && $this->Merker('Bye') > $jetzt) {
+                return 700;                                          // hat sich abgemeldet, meldet aber noch „on“: gleich wieder schauen
+            }
+            $this->Merke('Bye', 0);
+            $this->Merke('Alive', 0);
+            $this->SetzeStatus(true);
+            return 0;
+        }
+
+        // Nicht erreichbar ohne Abmeldung (z. B. kurzer WLAN-Aussetzer): erst nach drei Fehlversuchen „aus“
+        if ($war && !$p['da'] && $this->Merker('Bye') === 0) {
+            $n = $this->Merker('Fehler') + 1;
+            $this->Merke('Fehler', $n);
+            if ($n < 3) {
+                return 1500;
+            }
+        }
+        $this->Merke('Fehler', 0);
+        $this->Merke('Bye', 0);
+        $this->SetzeStatus(false);
+        return $this->Merker('Alive') > $jetzt ? 1000 : 0;           // hat sich gerade gemeldet, fährt vielleicht noch hoch
     }
 
-    public function StartApp(string $appName)
+    // Lokale Abfrage. da = antwortet, zustand = 'on' / 'standby' oder null, wenn das Modell PowerState nicht kennt
+    private function Abfragen(): array
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $data = $this->GetValue("VariableApps");
-        if (empty($data))
+        $ip = $this->ReadPropertyString('IPAddress');
+        $r = $this->Http('GET', $this->TvUrl($ip), [], null, 1500, 1000);
+        $j = json_decode($r['text'], true);
+        $z = $j['device']['PowerState'] ?? null;
+        $p = ['da' => $r['code'] > 0, 'zustand' => is_string($z) ? strtolower($z) : null];
+        $this->SendDebug('Abfrage', json_encode($p), 0);
+        return $p;
+    }
+
+    private function IstAn(array $p): bool
+    {
+        if (!$p['da']) {
             return false;
-        $data = json_decode($data, true);
-        //[{"appId":"111299001912","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111299001912\/250x250.png","name":"YouTube"},{"appId":"3201606009684","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201606009684\/250x250.png","name":"Spotify"},{"appId":"11101200001","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/11101200001\/250x250.png","name":"Netflix"},{"appId":"3201506003123","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201506003123\/250x250.png","name":"maxdome"},{"appId":"111399001366","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111399001366\/250x250.png","name":"AccuWeather - Weather for Life"},{"appId":"3201601007250","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201601007250\/250x250.png","name":"Google Play Filme"},{"appId":"20162100006","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/20162100006\/250x250.png","name":"e-Manual"},{"appId":"3201505002690","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201505002690\/250x250.png","name":"CHILI"},{"appId":"3201608010221","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201608010221\/250x250.png","name":"ProSieben"},{"appId":"3201705012365","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201705012365\/250x250.png","name":"ZDF mediathek"},{"appId":"org.tizen.browser","app_type":4,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/webbrowser\/250x250.png","name":"Web Browser"},{"appId":"3201512006785","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201512006785\/250x250.png","name":"Amazon Video"},{"appId":"11101314801","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/11101314801\/250x250.png","name":"AMPYA"},{"appId":"3201601007386","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201601007386\/250x250.png","name":"Videoload"},{"appId":"3201511006428","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201511006428\/250x250.png","name":"Rakuten TV"},{"appId":"3201602007987","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201602007987\/250x250.png","name":"TV DIGITAL"},{"appId":"3201412000679","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201412000679\/250x250.png","name":"ARD"},{"appId":"3201502001386","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201502001386\/250x250.png","name":"7TV"},{"appId":"111477001366","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111477001366\/250x250.png","name":"Disney Channel"},{"appId":"3201411000562","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201411000562\/250x250.png","name":"Sky Ticket"},{"appId":"3201411000446","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201411000446\/250x250.png","name":"JUKE!"},{"appId":"3201508004843","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201508004843\/250x250.png","name":"n-tv"},{"appId":"3201608010222","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201608010222\/250x250.png","name":"SAT.1"},{"appId":"3201608010225","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201608010225\/250x250.png","name":"ProSieben MAXX"},{"appId":"3201607009920","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201607009920\/250x250.png","name":"DAZN"},{"appId":"3201608010269","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201608010269\/250x250.png","name":"Brandworld"},{"appId":"111199000390","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111199000390\/250x250.png","name":"BILD"},{"appId":"3201608010224","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201608010224\/250x250.png","name":"sixx"},{"appId":"3201608010226","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201608010226\/250x250.png","name":"SAT.1 Gold"},{"appId":"3201608010223","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201608010223\/250x250.png","name":"kabel eins"},{"appId":"3201609010551","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201609010551\/250x250.png","name":"kabel eins Doku"},{"appId":"111299001432","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111299001432\/250x250.png","name":"Zattoo"},{"appId":"3201509005086","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201509005086\/250x250.png","name":"TIERWELT live"},{"appId":"111477001150","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111477001150\/250x250.png","name":"WELT"},{"appId":"111299001783","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111299001783\/250x250.png","name":"Mercedes-Benz TV"},{"appId":"11111358501","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/11111358501\/250x250.png","name":"Audi"},{"appId":"111199000385","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111199000385\/250x250.png","name":"Digital Concert Hall"},{"appId":"3201611010976","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201611010976\/250x250.png","name":"DJI"},{"appId":"3201604008870","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201604008870\/250x250.png","name":"WRC \u00e2\u0080\u0093 The Official App"},{"appId":"3201704012215","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201704012215\/250x250.png","name":"VR-SmartTV"},{"appId":"3201706014233","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201706014233\/250x250.png","name":"Peugeot"},{"appId":"111477001125","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/111477001125\/250x250.png","name":"ANTENNE BAYERN"},{"appId":"3201706014301","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201706014301\/250x250.png","name":"Goalplay"},{"appId":"3201707014358","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201707014358\/250x250.png","name":"MagentaSport"},{"appId":"11091000000","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/11091000000\/250x250.png","name":"Facebook Watch"},{"appId":"3201703012079","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201703012079\/250x250.png","name":"Eurosport Player"},{"appId":"3201801015650","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201801015650\/250x250.png","name":"Diveo"},{"appId":"3201903018105","app_type":2,"icon":"\/opt\/down\/webappservice\/apps_icon\/FirstScreen\/3201903018105\/250x250.png","name":"Samsung Sportworld"}]
+        }
+        if ($p['zustand'] !== null) {
+            return $p['zustand'] === 'on';
+        }
+        return $this->Merker('Nachlauf') <= time();                  // ohne PowerState: Nachlauf nach dem Ausschalten abwarten
+    }
 
-        $key = array_search($appName, array_column($data, 'name'));
-        $appID = $data[$key]["appId"];
-        $appType = $data[$key]["app_type"];
-        $actionType = "";
+    private function SetzeStatus(bool $an): void
+    {
+        $neu = $this->GetValue('VariableOnline') !== $an;
+        $this->SetzeWert('VariableOnline', $an);
+        if ($neu) {
+            $this->SendDebug('Ein/Aus', $an ? 'ein' : 'aus', 0);
+            $this->SetTimerInterval('InputTimer', $an ? 3000 : 0);
+        }
+        if (!$an) {
+            $this->SetzeWert('VariableInput', 0);
+        }
+    }
 
-        if ($appType == 2)
-            $actionType = "DEEP_LINK";
-        if ($appType == 4)
-            $actionType = "NATIVE_LAUNCH";
-        if (empty($actionType))
+    // ------------------------------------------------------------------ Schalten
+
+    public function RequestAction($Ident, $Value)
+    {
+        switch ($Ident) {
+            case 'VariableOnline':
+                $this->SetPower((bool) $Value);
+                break;
+            case 'VariableInput':
+                if (isset(self::EINGAENGE[(int) $Value])) {
+                    $this->SetInput(self::EINGAENGE[(int) $Value]);
+                }
+                break;
+            case 'VariableVolume':
+                $v = max(0, min(100, (int) $Value));
+                if ($this->Upnp('SetVolume', 'DesiredVolume', $v) !== null) {
+                    $this->SetzeWert('VariableVolume', $v);
+                }
+                break;
+            case 'VariableMute':
+                if ($this->Upnp('SetMute', 'DesiredMute', $Value ? 1 : 0) !== null) {
+                    $this->SetzeWert('VariableMute', (bool) $Value);
+                }
+                break;
+        }
+    }
+
+    // Ein- oder ausschalten. Ist der Zustand schon richtig, passiert nichts (KEY_POWER ist ein Umschalter!).
+    public function SetPower(bool $Ein)
+    {
+        $sem = 'SamsungTizen_Power_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($sem, 6000)) {
             return false;
+        }
+        try {
+            if ($this->Merker('Sperre') > time()) {
+                $this->SendDebug('SetPower', 'schaltet gerade – ignoriert', 0);
+                return $Ein === ($this->Merker('SperreWert') === 1);
+            }
+            $p = $this->Abfragen();
+            if ($this->IstAn($p) === $Ein) {
+                $this->SetzeStatus($Ein);
+                return true;
+            }
+            $dauer = $Ein ? self::SPERRE_EIN : ($p['zustand'] === null ? self::NACHLAUF : self::SPERRE_AUS);
+            $this->Merke('SperreWert', $Ein ? 1 : 0);
+            $this->Merke('Sperre', time() + $dauer);
+            if (!$Ein) {
+                $this->Merke('Nachlauf', time() + self::NACHLAUF);
+            }
+            $this->Merke('Bye', 0);
+            $this->SetzeStatus($Ein);                                // sofort anzeigen, bestätigt wird im Timer
 
-        $send_str = '{"method":"ms.channel.emit","params":{"event": "ed.apps.launch", "to":"host", "data":{"appId": "' . $appID . '", "action_type": "' . $actionType . '"}}}';
-        $this->SendDebug("msg", $send_str, 0);
-        $this->SendDataToParent(json_encode(Array("DataID" => "{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}", "FrameTyp" => 1, "Fin" => true, "Buffer" => $send_str)));
-        return true;
-    }
-
-    public function StartWebpage(string $url)
-    {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $send_str = '{"method":"ms.channel.emit","params":{"event": "ed.apps.launch", "to":"host", "data":{"appId":"org.tizen.browser","action_type":"NATIVE_LAUNCH","metaTag":"' . $url . '"}}}';
-        $this->SendDataToParent(json_encode(Array("DataID" => "{79827379-F36E-4ADA-8A95-5F8D1DC92FA9}", "FrameTyp" => 1, "Fin" => true, "Buffer" => $send_str)));
-    }
-
-    public function CheckOnline()
-    {
-        $this->SendDebug(__FUNCTION__, '', 0);
-
-        $ipAdress = $this->ReadPropertyString("IPAddress");
-        if (Sys_Ping($ipAdress, 1000)) {
-            if ($this->GetValue("VariableOnline") == false) $this->SetValue("VariableOnline", true);
-            $this->SetTimerInterval("CheckOnline", 0);
-            $this->UpdateConfigurationForParent();
-            //          }
-        }else {
-          if ($this->GetValue("VariableOnline")) {
-              $this->SetValue("VariableOnline", false);
-              $this->SetStatus(104);
-          }
+            $ok = ($Ein && !$p['da']) ? $this->WakeUp() : $this->Tasten(['KEY_POWER'], $Ein);
+            if (!$ok) {
+                $this->SendDebug('SetPower', 'Befehl nicht angekommen', 0);
+                $this->Merke('Sperre', 0);
+                $this->Merke('Nachlauf', 0);
+                $this->SetzeStatus(!$Ein);
+            }
+            return $ok;
+        } finally {
+            $this->SetTimerInterval('PowerTimer', 1000);
+            IPS_SemaphoreLeave($sem);
         }
     }
 
     public function TogglePower()
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        if ($this->GetValue("VariableOnline") == true) {
-            $this->SendKeys('KEY_POWER');
-        } else {
-            $this->WakeUp();
-        }
+        return $this->SetPower(!$this->GetValue('VariableOnline'));
     }
 
-    public function ResetKey(){
-        $this->SetValue("VariableToken", "");
-        $this->UpdateConfigurationForParent();
-    }
-
-    public function MessageSink($TimeStamp, $SenderID, $Message, $Data)
+    // Weckpaket (Wake-on-LAN) – an die Broadcast-Adresse und direkt an den Fernseher, je dreimal
+    public function WakeUp()
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $this->SendDebug($Message . '.' . $SenderID, $Data, 0);
-        switch ($Message) {
-            case 10001: /* IPS_KERNELSTARTED */
-                $this->RegisterParent();
-                $this->UpdateConfigurationForParent();
-                break;
-            // Falls der User die übergeordnete Instanz ändert
-            case 11101: /* FM_CONNECT */
-                // Neuer IO mit dieser Instanz verbunden.
-                $this->SendDebug("Connection", "Samsung Tizen has new IO", 0);
-                // Parent merken für IM_CHANGESTATUS
-                $this->RegisterParent();
-                // Config reinschreiben
-                $this->UpdateConfigurationForParent();
-                break;
-            // Falls der User die übergeordnete Instanz löscht
-            case 11102: /* FM_DISCONNECT */
-                // Parent löschen für IM_CHANGESTATUS
-                $this->RegisterParent();
-                $this->SendDebug("Connection", "Samsung Tizen has no IO", 0);
-                $this->SetValue("VariableOnline", false);
-                $this->SetStatus(104);
-                $this->SetTimerInterval("CheckOnline", 0);
-                break;
-            case 10505: /* IM_CHANGESTATUS */
-                switch ($Data[0]) {
-                    case 102: // WebSocket ist aktiv
-                        $this->SendDebug("Connection", "IO connection establish", 0);
-                        $this->SetStatus(102);
-                        $this->SetTimerInterval("CheckOnline", 0);
-                        //$this->SetValue("VariableOnline", true);
-                        break;
-                    case 104: // WebSocket ist inaktiv
-                        $this->SendDebug("Connection", "IO connection closed", 0);
-                        $this->SetValue("VariableOnline", false);
-                        $this->SetStatus(104);
-                        if ($this->ReadPropertyBoolean("Active")) {
-                            $this->SetTimerInterval("CheckOnline", $this->ReadPropertyInteger("Interval") * 1000);
-                        } else {
-                            $this->SetTimerInterval("CheckOnline", 0);
-                        }
-                        break;
-                    default: // Fehlerzustände
-                        $this->SendDebug("Connection", "Samsung Tizen connection lost", 0);
-                        $this->SetValue("VariableOnline", false);
-                        $this->SetStatus(104);
-                        if ($this->ReadPropertyBoolean("Active")) {
-                        $this->SetTimerInterval("CheckOnline", $this->ReadPropertyInteger("Interval") * 1000);
-                        } else {
-                        $this->SetTimerInterval("CheckOnline", 0);
-                        }
-                        $this->SendDebug("Force close Websocket", $SenderID, 0);
-                        // losgelöst vom aktuellen context, damit wir keinen DeathLock haben.
-                        // Hierdurch wird wieder MessageSink mit case 104 (inaktiv) getriggert.
-                        $Script = 'IPS_SetProperty(' . $SenderID . ', "Active", false);' . PHP_EOL;
-                        $Script .= 'IPS_ApplyChanges(' . $SenderID . ');';
-                        IPS_RunScriptText($Script);
-                        break;
+        $mac = @hex2bin(preg_replace('/[^0-9a-f]/i', '', $this->ReadPropertyString('MACAddress')));
+        if ($mac === false || strlen($mac) !== 6) {
+            $this->SendDebug('WakeUp', 'MAC-Adresse fehlt oder ist ungültig', 0);
+            return false;
+        }
+        $paket = str_repeat("\xFF", 6) . str_repeat($mac, 16);
+        $ip = $this->ReadPropertyString('IPAddress');
+        $bc = trim($this->ReadPropertyString('BroadcastAddress'));
+        if ($bc === '') {
+            $bc = preg_replace('/\.\d+$/', '.255', $ip);             // Annahme: Netz /24
+        }
+        $ok = false;
+        $s = @socket_create(AF_INET, SOCK_DGRAM, SOL_UDP);
+        if ($s === false) {
+            return false;
+        }
+        @socket_set_option($s, SOL_SOCKET, SO_BROADCAST, 1);
+        for ($i = 0; $i < 3; $i++) {
+            foreach (array_unique([$bc, '255.255.255.255', $ip]) as $ziel) {
+                if (@socket_sendto($s, $paket, strlen($paket), 0, $ziel, 9) === strlen($paket)) {
+                    $ok = true;
                 }
-                break;
+            }
+            IPS_Sleep(100);
+        }
+        socket_close($s);
+        $this->SendDebug('WakeUp', $ok ? 'gesendet' : 'fehlgeschlagen', 0);
+        return $ok;
+    }
+
+    // Tasten senden, mehrere mit Strichpunkt getrennt (z. B. 'KEY_VOLUP;KEY_VOLUP')
+    public function SendKeys(string $keys)
+    {
+        return $this->Tasten(array_values(array_filter(array_map('trim', explode(';', $keys)))));
+    }
+
+    // Verbindungs-Token löschen: beim nächsten Tastenbefehl fragt der Fernseher neu um Erlaubnis
+    public function ResetKey()
+    {
+        $this->WriteAttributeString('Token', '');
+        if ($this->VarID('VariableToken') > 0) {
+            $this->SetValue('VariableToken', '');
         }
     }
 
-    public function ReceiveData($JSONString)
+    // ------------------------------------------------------------------ Eingang (SmartThings) und Lautstärke
+
+    // Eingang gezielt wählen: 'HDMI1' … 'HDMI4', 'digitalTv'
+    public function SetInput(string $Eingang)
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $data = json_decode($JSONString);
-        $this->SendDebug("ReceiveData", $data, 0);
-        $r_data = json_decode($data->Buffer, true);
+        $wert = $this->EingangWert($Eingang);
+        if ($wert === 0 || !$this->StBereit()) {
+            $this->SendDebug('SetInput', 'unbekannter Eingang oder SmartThings nicht bereit', 0);
+            return false;
+        }
+        // Fernseher fährt gerade hoch: kurz auf ihn warten
+        for ($i = 0; $i < 12 && $this->Merker('Sperre') > time() && $this->Merker('SperreWert') === 1; $i++) {
+            IPS_Sleep(1000);
+        }
+        if (!$this->GetValue('VariableOnline')) {
+            $this->SendDebug('SetInput', 'Fernseher ist aus', 0);
+            return false;
+        }
+        $ok = $this->StBefehl('samsungvd.mediaInputSource', 'setInputSource', [$Eingang]);
+        if ($ok) {
+            $this->Merke('StBefehl', time() + 8);                    // ältere Rückmeldungen so lange ignorieren
+            $this->SetzeWert('VariableInput', $wert);
+            $this->SetTimerInterval('InputTimer', 9000);
+        }
+        return $ok;
+    }
 
-        /*
-         *  ms.channel.connect bei NEUEM Client:
-         * {
-          "data": {
-          "clients": [
-          {
-          "attributes": {
-          "name": "SVBTeW1jb25UaXplbg==",
-          "token": ""
-          },
-          "connectTime": 1561215420786,
-          "deviceName": "SVBTeW1jb25UaXplbg==",
-          "id": "abcf7897-a353-4fa5-b3cd-95f3e9b81c",
-          "isHost": false
-          }
-          ],
-          "id": "abcf7897-a353-4fa5-b3cd-95f3e9b81c",
-          "token": "12734469"
-          },
-          "event": "ms.channel.connect"
-          }
-         * ms.channel.connect bei Client mit gültigen token beim Verbindungsaufbau:
-         *  {
-          "data": {
-          "clients": [
-          {
-          "attributes": {
-          "name": "SVBTeW1jb25UaXplbg==",
-          "token": "76921230"
-          },
-          "connectTime": 1561216559735,
-          "deviceName": "SVBTeW1jb25UaXplbg==",
-          "id": "431f7a2d-c9d3-477e-97fd-59a0b0696b0",
-          "isHost": false
-          }
-          ],
-          "id": "431f7a2d-c9d3-477e-97fd-59a0b0696b0"
-          },
-          "event": "ms.channel.connect"
-          }
-         */
-        if (array_key_exists("event", $r_data)) {
-            $event = $r_data["event"];
-            switch ($event) {
-                case "ms.channel.connect":
-                    if ($this->ReadPropertyBoolean("UseSSL") == true) {
-                        $token = '';
-                        // Unser Client in der Antwort?
-                        foreach ($r_data['data']['clients'] as $Client) {
-                            if (base64_decode($Client['attributes']['name']) == 'IPSymconTizen') {
-                                // Client found
-                                // token nutzen, er kann auch leer sein!
-                                $token = $Client['attributes']['token'];
-                            }
-                        }
-                        // token leer
-                        if ($token == '') {
-                            if (array_key_exists('token', $r_data["data"])) {
-                                $token = $r_data["data"]["token"];
-                            }
-                        }
-                        // token noch immer leer?
-                        if ($token == '') {
-                            $this->SendDebug("Token", "Server send no token", 0);
-                        } else {
-                            $this->SendDebug("Token", "Token des Servers:" . $token, 0);
-                            // Token neu?
-                            if ($token != $this->GetValue("VariableToken")) {
-                                $this->SetValue("VariableToken", $token);
-                                $this->SendDebug("Token", "New Token " . $token . " has been set", 0);
+    // Eingang, Lautstärke und Stumm vom Fernseher holen (Timer, nur bei eingeschaltetem Fernseher)
+    public function UpdateStatus()
+    {
+        if (!$this->ReadPropertyBoolean('Active') || !$this->GetValue('VariableOnline')) {
+            $this->SetTimerInterval('InputTimer', 0);
+            return 'Der Fernseher ist aus.';
+        }
+        $this->SetTimerInterval('InputTimer', max(20, $this->ReadPropertyInteger('STInterval')) * 1000);
 
-                                //$this->SetValue("VariableOnline", false);
-                                /*
-                                  if ($this->ReadPropertyBoolean("Active")) {
-                                  $this->SetTimerInterval("CheckOnline", $this->ReadPropertyInteger("Interval") * 1000);
-                                  } else {
-                                  $this->SetTimerInterval("CheckOnline", 0);
-                                  } */
+        $v = $this->Upnp('GetVolume');
+        if ($v !== null && preg_match('/<CurrentVolume>(\d+)</', $v, $m)) {
+            $this->SetzeWert('VariableVolume', (int) $m[1]);
+        }
+        $v = $this->Upnp('GetMute');
+        if ($v !== null && preg_match('/<CurrentMute>(\w+)</', $v, $m)) {
+            $this->SetzeWert('VariableMute', in_array(strtolower($m[1]), ['1', 'true'], true));
+        }
 
-                                $this->UpdateConfigurationForParent();
-                                return;
-                            }
-                        }
+        if (!$this->StBereit()) {
+            return $this->ReadPropertyString('STToken') === '' || $this->ReadPropertyString('STDeviceID') === ''
+                ? 'SmartThings: Zugangsschlüssel oder Geräte-ID fehlt.' : 'SmartThings pausiert gerade nach einem Fehler.';
+        }
+        // „refresh“ stößt den Fernseher an, seinen Stand zu melden – danach kurz warten und lesen
+        if (!$this->StBefehl('refresh', 'refresh')) {
+            return 'SmartThings antwortet nicht oder lehnt ab – Details im Debug der Instanz.';
+        }
+        IPS_Sleep(1500);
+        $r = $this->StAnfrage('GET', '/status');
+        if ($r === null) {
+            return 'SmartThings antwortet nicht oder lehnt ab – Details im Debug der Instanz.';
+        }
+        if ($this->Merker('StBefehl') > time() || !$this->GetValue('VariableOnline')) {
+            return 'Es wird gerade geschaltet.';
+        }
+        $main = $r['components']['main'] ?? [];
+        $q = $main['samsungvd.mediaInputSource']['inputSource'] ?? $main['mediaInputSource']['inputSource'] ?? [];
+        $quelle = (string) ($q['value'] ?? '');
+        $kanal = (string) ($main['tvChannel']['tvChannelName']['value'] ?? '');
+        $this->SendDebug('SmartThings', 'Eingang: ' . $quelle . ' (Stand ' . ($q['timestamp'] ?? '?') . '), Kanal/App: ' . $kanal, 0);
+        // Enthält der Kanalname einen Punkt, läuft eine App des Fernsehers und kein Eingang
+        $wert = strpos($kanal, '.') !== false ? 0 : $this->EingangWert($quelle);
+        $this->SetzeWert('VariableInput', $wert);
+        return 'OK – Eingang laut SmartThings: ' . ($quelle === '' ? 'unbekannt' : $quelle) . ($kanal === '' ? '' : ' (' . $kanal . ')');
+    }
+
+    // Knopf im Formular: nicht mehr benutzte Variablen des alten Moduls löschen
+    public function RemoveOldVariables()
+    {
+        $n = 0;
+        foreach (self::ALTE_VARIABLEN as $ident) {
+            if ($this->VarID($ident) > 0) {
+                $this->UnregisterVariable($ident);
+                $n++;
+            }
+        }
+        return $n;
+    }
+
+    private function EingangWert(string $quelle): int
+    {
+        if (strcasecmp($quelle, 'dtv') === 0) {
+            $quelle = 'digitalTv';
+        }
+        foreach (self::EINGAENGE as $wert => $name) {
+            if (strcasecmp($name, $quelle) === 0) {
+                return $wert;
+            }
+        }
+        return 0;
+    }
+
+    private function StBereit(): bool
+    {
+        return $this->ReadPropertyString('STToken') !== '' && $this->ReadPropertyString('STDeviceID') !== '' && $this->Merker('StPause') <= time();
+    }
+
+    private function StBefehl(string $faehigkeit, string $befehl, array $argumente = []): bool
+    {
+        $c = ['component' => 'main', 'capability' => $faehigkeit, 'command' => $befehl];
+        if ($argumente) {
+            $c['arguments'] = $argumente;
+        }
+        return $this->StAnfrage('POST', '/commands', ['commands' => [$c]]) !== null;
+    }
+
+    private function StAnfrage(string $methode, string $pfad, ?array $daten = null): ?array
+    {
+        $r = $this->Http($methode, $this->StUrl() . $pfad, [
+            'Authorization: Bearer ' . trim($this->ReadPropertyString('STToken')),
+            'Content-Type: application/json',
+            'Accept: application/json',
+        ], $daten === null ? null : json_encode($daten), 8000, 4000);
+
+        if ($r['code'] >= 200 && $r['code'] < 300) {
+            if ($this->GetStatus() >= IS_EBASE) {
+                $this->SetStatus(IS_ACTIVE);
+            }
+            return json_decode($r['text'], true) ?: [];
+        }
+        $this->SendDebug('SmartThings', 'Fehler ' . $r['code'] . ': ' . substr($r['text'], 0, 400), 0);
+        switch ($r['code']) {
+            case 401:                                                // Schlüssel ungültig: Ruhe geben, bis neu übernommen wird
+                $this->Merke('StPause', PHP_INT_MAX);
+                $this->SetStatus(201);
+                break;
+            case 402:                                                // Samsung verlangt einen bezahlten API-Tarif
+                $this->Merke('StPause', time() + 3600);
+                $this->SetStatus(202);
+                break;
+            case 403:                                                // Gerät gehört nicht (mehr) zu diesem Konto
+                $this->Merke('StPause', time() + 900);
+                $this->SetStatus(203);
+                break;
+            case 429:                                                // zu viele Anfragen
+                $this->Merke('StPause', time() + 60);
+                break;
+        }
+        return null;
+    }
+
+    private function Upnp(string $aktion, string $feld = '', int $wert = 0): ?string
+    {
+        $dienst = 'urn:schemas-upnp-org:service:RenderingControl:1';
+        $xml = '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+            . '<s:Body><u:' . $aktion . ' xmlns:u="' . $dienst . '"><InstanceID>0</InstanceID><Channel>Master</Channel>'
+            . ($feld === '' ? '' : '<' . $feld . '>' . $wert . '</' . $feld . '>') . '</u:' . $aktion . '></s:Body></s:Envelope>';
+        $r = $this->Http('POST', $this->UpnpUrl($this->ReadPropertyString('IPAddress')), [
+            'Content-Type: text/xml; charset="utf-8"',
+            'SOAPACTION: "' . $dienst . '#' . $aktion . '"',
+        ], $xml, 2500, 1000);
+        if ($r['code'] !== 200) {
+            $this->SendDebug('UPnP', $aktion . ': Fehler ' . $r['code'], 0);
+            return null;
+        }
+        return $r['text'];
+    }
+
+    // ------------------------------------------------------------------ Tasten über die lokale WebSocket-Verbindung
+
+    // $ziel (nur bei KEY_POWER): gewünschter Zustand. Hat inzwischen das Apple TV den Fernseher über HDMI-CEC geschaltet,
+    // wird nichts gesendet – die Taste ist ein Umschalter und würde ihn wieder zurückschalten.
+    private function Tasten(array $tasten, ?bool $ziel = null): bool
+    {
+        if (!$tasten) {
+            return false;
+        }
+        $sem = 'SamsungTizen_WS_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($sem, 5000)) {
+            return false;
+        }
+        $s = null;
+        try {
+            $s = $this->WsVerbinden();
+            if ($s === null) {
+                return false;
+            }
+            if ($ziel !== null) {
+                $p = $this->Abfragen();
+                if ($p['zustand'] !== null && $this->IstAn($p) === $ziel) {
+                    $this->SendDebug('Taste', 'nicht nötig – Fernseher ist schon ' . ($ziel ? 'ein' : 'aus'), 0);
+                    return true;
+                }
+            }
+            foreach ($tasten as $i => $taste) {
+                if ($i > 0) {
+                    IPS_Sleep(max(100, $this->ReadPropertyInteger('Sleep')));
+                }
+                $ok = $this->WsSenden($s, 1, json_encode(['method' => 'ms.remote.control', 'params' => [
+                    'Cmd' => 'Click', 'DataOfCmd' => $taste, 'Option' => 'false', 'TypeOfRemote' => 'SendRemoteKey',
+                ]]));
+                $this->SendDebug('Taste', $taste . ($ok ? '' : ' – nicht gesendet'), 0);
+                if (!$ok) {
+                    return false;
+                }
+            }
+            IPS_Sleep(400);                                          // erst verarbeiten lassen, dann trennen
+            return true;
+        } finally {
+            if (is_resource($s)) {
+                $this->WsSenden($s, 8, '');
+                @fclose($s);
+            }
+            IPS_SemaphoreLeave($sem);
+        }
+    }
+
+    // Verbindet und wartet auf „ms.channel.connect“. Ohne Token muss am Fernseher einmal „Zulassen“ gedrückt werden (30 s).
+    private function WsVerbinden()
+    {
+        $ip = $this->ReadPropertyString('IPAddress');
+        $ssl = $this->ReadPropertyBoolean('UseSSL');
+        $token = $this->ReadAttributeString('Token');
+        $ctx = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true, 'SNI_enabled' => false]]);
+        $s = @stream_socket_client(($ssl ? 'ssl' : 'tcp') . '://' . $this->WsZiel($ip, $ssl), $nr, $txt, 2, STREAM_CLIENT_CONNECT, $ctx);
+        if ($s === false) {
+            $this->SendDebug('WebSocket', 'keine Verbindung: ' . $txt, 0);
+            return null;
+        }
+        $pfad = '/api/v2/channels/samsung.remote.control?name=' . base64_encode(self::WS_NAME) . ($ssl && $token !== '' ? '&token=' . rawurlencode($token) : '');
+        $ende = microtime(true) + ($ssl && $token === '' ? 30 : 5);
+        fwrite($s, 'GET ' . $pfad . " HTTP/1.1\r\nHost: " . $this->WsZiel($ip, $ssl) . "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            . 'Sec-WebSocket-Key: ' . base64_encode(random_bytes(16)) . "\r\nSec-WebSocket-Version: 13\r\n\r\n");
+
+        $puffer = '';
+        while (($pos = strpos($puffer, "\r\n\r\n")) === false) {
+            $teil = $this->WsLesen($s, $ende);
+            if ($teil === null) {
+                $this->SendDebug('WebSocket', 'keine Antwort beim Verbinden', 0);
+                @fclose($s);
+                return null;
+            }
+            $puffer .= $teil;
+        }
+        if (!preg_match('/^HTTP\/1\.1 101/', $puffer)) {
+            $this->SendDebug('WebSocket', 'abgelehnt: ' . strtok($puffer, "\r\n"), 0);
+            @fclose($s);
+            return null;
+        }
+        $puffer = substr($puffer, $pos + 4);
+        while (true) {
+            while (($f = $this->WsFrame($puffer)) !== null) {
+                if ($f['op'] === 9) {
+                    $this->WsSenden($s, 10, $f['daten']);
+                    continue;
+                }
+                $j = $f['op'] === 1 ? json_decode($f['daten'], true) : null;
+                $ereignis = $j['event'] ?? '';
+                if ($ereignis === 'ms.channel.connect') {
+                    $neu = (string) ($j['data']['token'] ?? '');
+                    if ($neu !== '' && $neu !== $token) {
+                        $this->WriteAttributeString('Token', $neu);
+                        $this->SendDebug('WebSocket', 'neuer Token gespeichert', 0);
                     }
-                    $this->SendDebug("Connection", "Samsung Tizen connection establish (ms.channel.connect)", 0);
-                    $this->SetValue("VariableOnline", true);
-
-                    //Update Apps
-                    $this->UpdateApps();
-                    break;
-                case "ed.installedApp.get":
-                    $this->SetValue("VariableApps", json_encode($r_data['data']['data']));
-
-                    //Update AppProfil
-                    if (IPS_VariableProfileExists("SamsungTizen.Apps")){
-                        foreach($r_data['data']['data'] as $key=>$app){
-                            IPS_SetVariableProfileAssociation("SamsungTizen.Apps", $key, $app["name"], "", -1);
-                            $this->SendDebug("Apps", "Add App " . $app["name"]. "(".$app["appId"].") ID=".$key." to Profil SamsungTizen.Apps", 0);
-                        }
-                    }
-                    break;
-                default:
-                    $this->SendDebug("DEBUG", "ReceiveData => ". $event, 0);
-                    break;
+                    IPS_Sleep(250);
+                    return $s;
+                }
+                if ($f['op'] === 8 || in_array($ereignis, ['ms.channel.unauthorized', 'ms.channel.timeOut'], true)) {
+                    $this->SendDebug('WebSocket', 'nicht zugelassen (' . $ereignis . ')', 0);
+                    @fclose($s);
+                    return null;
+                }
             }
-        }else{
-            $this->SendDebug("DEBUG", "ReceiveData (KeyNotFound) => ". $JSONString, 0);
+            $teil = $this->WsLesen($s, $ende);
+            if ($teil === null) {
+                $this->SendDebug('WebSocket', 'Fernseher hat die Verbindung nicht freigegeben', 0);
+                @fclose($s);
+                return null;
+            }
+            $puffer .= $teil;
         }
     }
 
-    public function RequestAction($Ident, $Value) {
-        switch($Ident) {
-            case "VariableAppRunning":
-                $appData = json_decode($this->GetValue("VariableApps"), true);
-
-                if((count($appData)-1) < $Value ) return; //AppID nicht gefunden
-                $appName = $appData[$Value]["name"];
-
-                //App Starten
-                $this->SendDebug("RequestAction", "Starte App => ".$appName, 0);
-                $this->StartApp($appName);
-
-                $this->SetValue($Ident, $Value);
-                break;
-            case "VariableChannel":
-                $oldValue = $this->GetValue("VariableChannel");
-
-                $diff = $Value - $oldValue;
-                $this->SendDebug("RequestAction", "Kanal => ".$Value. "(OLD:".$oldValue.") Diff=" . $diff, 0);
-
-                switch (true){
-                    case $diff == -1:
-                        //Kanal runter
-                        $this->SendDebug("RequestAction", "Kanal runter", 0);
-                        $this->SendKeys('KEY_CHDOWN');
-                        break;
-                    case $diff == 1:
-                        //Kanal rauf
-                        $this->SendDebug("RequestAction", "Kanal rauf", 0);
-                        $this->SendKeys('KEY_CHUP');
-                        break;
-                    case $Value > 0 && ($diff > 1 || $diff < -1):
-                        //auf Kanal umschalten
-                        $this->SendDebug("RequestAction", "auf Kanal ".$Value." umschalten", 0);
-
-                        $key_str = "";
-                        $chars = str_split($Value);
-                        foreach($chars as $char){
-                            $key_str .= "KEY_".$char. ";";
-                        }
-                        $key_str .= "KEY_ENTER";
-
-                        $this->SendKeys($key_str);
-                        break;
-                    default:
-                        $this->SendDebug("RequestAction", "ERROR => illegaler Index! (".$Value.")", 0);
-                        break;
-                }
-
-                $this->SetValue($Ident, $Value);
-                break;
-            case "VariableVolume":
-                $oldValue = $this->GetValue("VariableVolume");
-                $diff = $Value - $oldValue;
-
-                switch (true) {
-                    case $diff > 0;
-                        $this->SendDebug("RequestAction", "Lautstaerke => ".$diff . " Stufen lauter", 0);
-
-                        $start = true;
-                        $key_str = "";
-                        for ($i = 1; $i <= $diff; $i++) {
-                            if($start){
-                                $key_str .= "KEY_VOLUP";
-                                $start = false;
-                            }else{
-                                $key_str .= ";KEY_VOLUP";
-                            }
-                        }
-
-                        $this->SendKeys($key_str);
-                    break;
-                    case $diff < 0;
-                        //Leiser
-                        $diff =  $diff *-1;
-                        $this->SendDebug("RequestAction", "Lautstaerke => ".$diff . " Stufen leiser", 0);
-
-                        $start = true;
-                        $key_str = "";
-                        for ($i = 1; $i <= $diff; $i++) {
-                            if($start){
-                                $key_str .= "KEY_VOLDOWN";
-                                $start = false;
-                            }else{
-                                $key_str .= ";KEY_VOLDOWN";
-                            }
-                        }
-
-                        $this->SendKeys($key_str);
-                        break;
-                    default:
-                        break;
-                }
-                $this->SetValue($Ident, $Value);
-                break;
-            case "VariableRun":
-                if($Value == true){
-                    if ($this->GetValue("VariableOnline") == true) {
-                        $this->SendKeys('KEY_POWER');
-                    } else {
-                        $this->WakeUp();
-                    }
-                }else{
-                    $this->SendKeys("KEY_POWER");
-                }
-
-                $this->SetValue($Ident, $Value);
-                break;
-            case "VariableMute":
-                $this->SendDebug("RequestAction", "Mute wechseln", 0);
-
-                $this->SendKeys("KEY_MUTE");
-                $this->SetValue($Ident, $Value);
-                break;
-            case "VariableInput":
-                switch ($Value){
-                    case 0:
-                        $this->SendKeys("KEY_COMPONENT1");
-                        break;
-                    case 1:
-                        $this->SendKeys("KEY_COMPONENT2");
-                        break;
-                    case 2:
-                        $this->SendKeys("KEY_AV1");
-                        break;
-                    case 3:
-                        $this->SendKeys("KEY_AV2");
-                        break;
-                    case 4:
-                        $this->SendKeys("KEY_AV3");
-                        break;
-                    case 4:
-                        $this->SendKeys("KEY_SVIDEO1");
-                        break;
-                    case 6:
-                        $this->SendKeys("KEY_SVIDEO2");
-                        break;
-                    case 7:
-                        $this->SendKeys("KEY_SVIDEO3");
-                        break;
-                    case 8:
-                        $this->SendKeys("KEY_HDMI");
-                        break;
-                    case 9:
-                        $this->SendKeys("KEY_HDMI1");
-                        break;
-                    case 10:
-                        $this->SendKeys("KEY_HDMI2");
-                        break;
-                    case 11:
-                        $this->SendKeys("KEY_HDMI3");
-                        break;
-                    case 12:
-                        $this->SendKeys("KEY_HDMI4");
-                        break;
-                    case 13:
-                        $this->SendKeys("KEY_DVI");
-                        break;
-                    case 14:
-                        $this->SendKeys("KEY_TV");
-                        break;
-                    case 15:
-                        $this->SendKeys("KEY_ANTENA");
-                        break;
-                    case 16:
-                        $this->SendKeys("KEY_DTV");
-                        break;
-                }
-
-                $this->SetValue($Ident, $Value);
-                break;
-            default:
-                throw new Exception("Invalid Ident");
-        }
-    }
-
-    public function GetConfigurationForParent()
+    // Nächster Datenblock, null bei Zeitablauf oder getrennter Verbindung
+    private function WsLesen($s, float $ende): ?string
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $ipAdress = $this->ReadPropertyString("IPAddress");
-        $useSSL = $this->ReadPropertyBoolean("UseSSL");
-        $active = $this->ReadPropertyBoolean("Active");
-        $Query = array('name' => base64_encode('IPSymconTizen'));
-
-        if ($useSSL) {
-            $origin = "https://" . $ipAdress . ":8002";
-            $Query['token'] = $this->GetValue("VariableToken");
-
-            $address = "wss://" . $ipAdress . ":8002/api/v2/channels/samsung.remote.control?" . http_build_query($Query);
-        } else {
-            $origin = "http://" . $ipAdress . ":8001";
-            $address = "ws://" . $ipAdress . ":8001/api/v2/channels/samsung.remote.control?" . http_build_query($Query);
+        stream_set_blocking($s, false);
+        while (microtime(true) < $ende) {
+            $d = @fread($s, 8192);
+            if (is_string($d) && $d !== '') {
+                stream_set_blocking($s, true);
+                return $d;
+            }
+            if (feof($s)) {
+                return null;
+            }
+            $r = [$s];
+            $w = $e = null;
+            @stream_select($r, $w, $e, 0, 200000);
         }
-
-        if($this->GetValue("VariableOnline") == false) $active = false;
-
-        $Config = array(
-            "Active"         => $active,
-            "URL"          => $address //,
-            //"VerifyCertificate"     => $VerifyCertificate
-        );
-
-        return json_encode($Config);
+        return null;
     }
 
-    Private function UpdateConfigurationForParent()
+    // Nimmt einen vollständigen Rahmen aus dem Puffer, null wenn noch nicht alles da ist
+    private function WsFrame(string &$puffer): ?array
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $ParentId = @IPS_GetInstance($this->InstanceID)['ConnectionID'];
-        $this->SendDebug("Force Update Websocket", $ParentId, 0);
-        // losgelöst vom aktuellen context, damit wir keinen DeathLock haben.
-        // UpdateConfigurationForParent wird auch durch ReceiveData ausgelöst, und das durch den WebSocketClient => DeathLock
-        $Script = 'IPS_SetConfiguration(' . $ParentId . ', \'' . $this->GetConfigurationForParent() . '\');' . PHP_EOL;
-        $Script .= 'IPS_ApplyChanges(' . $ParentId . ');';
-        IPS_RunScriptText($Script);
-        // Dadurch wird durch den IO die MessageSink mit IM_CHANGESTATUS getriggert.
+        if (strlen($puffer) < 2) {
+            return null;
+        }
+        $len = ord($puffer[1]) & 0x7F;
+        $kopf = 2;
+        if ($len === 126) {
+            if (strlen($puffer) < 4) {
+                return null;
+            }
+            $len = unpack('n', substr($puffer, 2, 2))[1];
+            $kopf = 4;
+        } elseif ($len === 127) {
+            if (strlen($puffer) < 10) {
+                return null;
+            }
+            $len = unpack('J', substr($puffer, 2, 8))[1];
+            $kopf = 10;
+        }
+        if (strlen($puffer) < $kopf + $len) {
+            return null;
+        }
+        $f = ['op' => ord($puffer[0]) & 0x0F, 'daten' => substr($puffer, $kopf, $len)];
+        $puffer = (string) substr($puffer, $kopf + $len);
+        return $f;
     }
 
-    /**
-     * Ergänzt SendDebug um Möglichkeit Objekte und Array auszugeben.
-     *
-     * @param string                                           $Message Nachricht für Data.
-     * @param mixed $Data    Daten für die Ausgabe.
-     *
-     * @return int $Format Ausgabeformat für Strings.
-     */
-    protected function SendDebug($Message, $Data, $Format)
+    private function WsSenden($s, int $op, string $daten): bool
     {
-        if (is_array($Data)) {
-            if (count($Data) > 25) {
-                $this->SendDebug($Message, array_slice($Data, 0, 20), 0);
-                $this->SendDebug($Message . ':CUT', '-------------CUT-----------------', 0);
-                $this->SendDebug($Message, array_slice($Data, -5, null, true), 0);
-            } else {
-                foreach ($Data as $Key => $DebugData) {
-                    $this->SendDebug($Message . ':' . $Key, $DebugData, 0);
-                }
-            }
-        } elseif (is_object($Data)) {
-            foreach ($Data as $Key => $DebugData) {
-                $this->SendDebug($Message . '->' . $Key, $DebugData, 0);
-            }
-        } elseif (is_bool($Data)) {
-            parent::SendDebug($Message, ($Data ? 'TRUE' : 'FALSE'), 0);
-        } else {
-            if (IPS_GetKernelRunlevel() == KR_READY) {
-                parent::SendDebug($Message, (string) $Data, $Format);
-            } else {
-                $this->LogMessage($Message . ':' . (string) $Data, KL_DEBUG);
-            }
+        $len = strlen($daten);
+        $kopf = chr(0x80 | $op) . ($len < 126 ? chr(0x80 | $len) : chr(0x80 | 126) . pack('n', $len));
+        $maske = random_bytes(4);
+        $paket = $kopf . $maske . ($len > 0 ? $daten ^ str_pad('', $len, $maske) : '');
+        return @fwrite($s, $paket) === strlen($paket);
+    }
+
+    // ------------------------------------------------------------------ Hilfen
+
+    // Adressen als eigene Funktionen, damit sie sich im Test umlenken lassen
+    protected function TvUrl(string $ip): string
+    {
+        return 'http://' . $ip . ':8001/api/v2/';
+    }
+
+    protected function UpnpUrl(string $ip): string
+    {
+        return 'http://' . $ip . ':9197/upnp/control/RenderingControl1';
+    }
+
+    protected function WsZiel(string $ip, bool $ssl): string
+    {
+        return $ip . ($ssl ? ':8002' : ':8001');
+    }
+
+    protected function StUrl(): string
+    {
+        return self::ST_BASIS . rawurlencode(trim($this->ReadPropertyString('STDeviceID')));
+    }
+
+    private function Http(string $methode, string $url, array $kopf, ?string $daten, int $ms, int $verbindenMs): array
+    {
+        $c = curl_init($url);
+        curl_setopt_array($c, [
+            CURLOPT_CUSTOMREQUEST     => $methode,
+            CURLOPT_HTTPHEADER        => $kopf,
+            CURLOPT_RETURNTRANSFER    => true,
+            CURLOPT_TIMEOUT_MS        => $ms,
+            CURLOPT_CONNECTTIMEOUT_MS => $verbindenMs,
+            CURLOPT_NOSIGNAL          => true,
+        ]);
+        if ($daten !== null) {
+            curl_setopt($c, CURLOPT_POSTFIELDS, $daten);
+        }
+        $text = curl_exec($c);
+        $code = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
+        return ['code' => $text === false ? 0 : $code, 'text' => $text === false ? curl_error($c) : $text];
+    }
+
+    // Eigenen Multicast Socket anlegen, verbinden und einstellen (ersetzt den WebSocket Client des alten Moduls).
+    // Läuft losgelöst von diesem Aufruf, damit sich die Instanzen beim Start nicht gegenseitig blockieren.
+    // Eingestellt wird ausschließlich eine Instanz, die wirklich ein Multicast Socket ist.
+    private function MulticastEinrichten(): void
+    {
+        $skript = <<<'PHP'
+if (!IPS_SemaphoreEnter('SamsungTizen_IO_' . $tv, 10000)) { return; }
+try {
+    $istMulticast = fn($id) => $id > 0 && IPS_InstanceExists($id) && IPS_GetInstance($id)['ModuleInfo']['ModuleID'] === $guid;
+    $io = (int) IPS_GetInstance($tv)['ConnectionID'];
+    if (!$istMulticast($io)) {
+        $name = 'SamsungTizen SSDP ' . $tv;
+        $neu = (int) @IPS_GetObjectIDByName($name, 0);
+        if (!$istMulticast($neu)) {
+            $neu = IPS_CreateInstance($guid);
+            IPS_SetName($neu, $name);
+        }
+        if ($io > 0) { IPS_DisconnectInstance($tv); }
+        IPS_ConnectInstance($tv, $neu);
+        $io = $neu;
+    }
+    $ist = json_decode(IPS_GetConfiguration($io), true) ?: [];
+    $soll = array_intersect_key(json_decode($soll, true), $ist);
+    if (array_intersect_key($ist, $soll) != $soll) {
+        IPS_SetConfiguration($io, json_encode($soll));
+        IPS_ApplyChanges($io);
+    }
+} finally {
+    IPS_SemaphoreLeave('SamsungTizen_IO_' . $tv);
+}
+PHP;
+        IPS_RunScriptText('$tv = ' . $this->InstanceID . '; $guid = ' . var_export(self::GUID_MULTICAST, true)
+            . '; $soll = ' . var_export($this->GetConfigurationForParent(), true) . ';' . PHP_EOL . $skript);
+    }
+
+    // Eigene Adresse in dem Netz, in dem der Fernseher hängt (ein UDP-„connect“ sendet nichts)
+    private function LokaleIP(): string
+    {
+        $s = @stream_socket_client('udp://' . $this->ReadPropertyString('IPAddress') . ':9', $nr, $txt, 1);
+        if ($s === false) {
+            return '0.0.0.0';
+        }
+        $ip = preg_replace('/:\d+$/', '', (string) stream_socket_get_name($s, false));
+        fclose($s);
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? $ip : '0.0.0.0';
+    }
+
+    private function Profil(): string
+    {
+        return 'SamsungTizen.Input.' . $this->InstanceID;
+    }
+
+    private function ProfilAnlegen(): void
+    {
+        $p = $this->Profil();
+        if (!IPS_VariableProfileExists($p)) {
+            IPS_CreateVariableProfile($p, VARIABLETYPE_INTEGER);
+        }
+        IPS_SetVariableProfileAssociation($p, 0, '–', '', -1);
+        foreach (self::EINGAENGE as $wert => $name) {
+            $text = $wert === 14 ? 'TV' : trim($this->ReadPropertyString('Name' . $name));
+            IPS_SetVariableProfileAssociation($p, $wert, $text === '' ? $name : $text, '', -1);
         }
     }
 
+    private function VarID(string $ident): int
+    {
+        return (int) @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+    }
+
+    // Nur schreiben, wenn sich der Wert ändert
+    private function SetzeWert(string $ident, $wert): void
+    {
+        if ($this->GetValue($ident) !== $wert) {
+            $this->SetValue($ident, $wert);
+        }
+    }
+
+    private function Merke(string $name, int $wert): void
+    {
+        $this->SetBuffer($name, (string) $wert);
+    }
+
+    private function Merker(string $name): int
+    {
+        return (int) $this->GetBuffer($name);
+    }
 }

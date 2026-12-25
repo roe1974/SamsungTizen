@@ -1,47 +1,42 @@
 {
-    "elements":
-    [
-        { "type": "CheckBox", "name": "Active", "caption": "Active" },
-        { "type": "Label", "label": "TV Settings" },
-        { "type": "ValidationTextBox", "name": "IPAddress", "caption": "Host" },
-        { "type": "CheckBox", "name": "UseSSL", "caption": "use SSL" },
-        { "type": "Label", "label": "Time to wait between single Keys" },
-        { "type": "IntervalBox", "name": "Sleep", "caption": "ms" },
-        { "type": "Label", "label": "Check Service online every" },
-        { "type": "IntervalBox", "name": "Interval", "caption": "Sec" },
+    "elements": [
+        { "type": "CheckBox", "name": "Active", "caption": "Aktiv" },
+        { "type": "ValidationTextBox", "name": "IPAddress", "caption": "IP-Adresse des Fernsehers" },
+        { "type": "ValidationTextBox", "name": "MACAddress", "caption": "MAC-Adresse (zum Einschalten)" },
+        { "type": "Label", "caption": "SmartThings: Eingang lesen und umschalten" },
+        { "type": "PasswordTextBox", "name": "STToken", "caption": "Zugangsschlüssel (SmartThings-Token)" },
+        { "type": "ValidationTextBox", "name": "STDeviceID", "caption": "Geräte-ID (deviceId des Fernsehers)" },
+        { "type": "Label", "caption": "Namen der Eingänge" },
+        { "type": "ValidationTextBox", "name": "NameHDMI1", "caption": "HDMI 1" },
+        { "type": "ValidationTextBox", "name": "NameHDMI2", "caption": "HDMI 2" },
+        { "type": "ValidationTextBox", "name": "NameHDMI3", "caption": "HDMI 3" },
+        { "type": "ValidationTextBox", "name": "NameHDMI4", "caption": "HDMI 4" },
         {
             "type": "ExpansionPanel",
-            "caption": "Wake On Lan",
+            "caption": "Weitere Einstellungen",
             "items": [
-                { "type": "ValidationTextBox",
-                    "name": "BroadcastAddress",
-                    "caption": "Broadcast Address"
-                },
-                { "type": "ValidationTextBox",
-                    "name": "MACAddress",
-                    "caption": "MAC Address (XX:XX:XX:XX:XX:XX)"
-                }
+                { "type": "NumberSpinner", "name": "Interval", "caption": "Ein/Aus zusätzlich abfragen alle", "suffix": "s", "minimum": 5 },
+                { "type": "NumberSpinner", "name": "STInterval", "caption": "Eingang abfragen alle", "suffix": "s", "minimum": 20 },
+                { "type": "ValidationTextBox", "name": "BroadcastAddress", "caption": "Broadcast-Adresse (leer = automatisch)" },
+                { "type": "CheckBox", "name": "UseSSL", "caption": "Verschlüsselte Verbindung (Modelle ab 2018)" },
+                { "type": "NumberSpinner", "name": "Sleep", "caption": "Pause zwischen Tasten", "suffix": "ms", "minimum": 100 }
             ]
         }
     ],
-    "actions":
-    [
-        { "type": "Button", "label": "Reset Key!", "onClick": "SamsungTizen_ResetKey($id);" },
-        { "type": "Button", "label": "Wake Up!", "onClick": "echo SamsungTizen_WakeUp($id);" },
-        { "type": "Button", "label": "Power Off", "onClick": "SamsungTizen_SendKeys($id, 'KEY_POWER');" },
-        { "type": "Button", "label": "Toggle Power", "onClick": "SamsungTizen_TogglePower($id);" },
-        { "type": "Button", "label": "Updates Apps", "onClick": "SamsungTizen_UpdateApps($id);" },
-        { "type": "Button", "label": "Start YouTube", "onClick": "SamsungTizen_StartApp($id, 'YouTube');" },
-        { "type": "Button", "label": "Open Symcon.de", "onClick": "SamsungTizen_StartWebPage($id, 'https://www.symcon.de/');" },
-        { "type": "Button", "label": "Send 1,2,3,Enter", "onClick": "echo SamsungTizen_SendKeys($id, 'KEY_1;KEY_2;KEY_3;KEY_ENTER');" },
-        { "type": "Button", "label": "Volume Up", "onClick": "SamsungTizen_SendKeys($id, 'KEY_VOLUP');" },
-        { "type": "Button", "label": "Volume Down", "onClick": "SamsungTizen_SendKeys($id, 'KEY_VOLDOWN');" }
+    "actions": [
+        { "type": "Button", "caption": "Einschalten", "onClick": "echo SamsungTizen_SetPower($id, true) ? 'OK' : 'Nicht angekommen – Details im Debug';" },
+        { "type": "Button", "caption": "Ausschalten", "onClick": "echo SamsungTizen_SetPower($id, false) ? 'OK' : 'Nicht angekommen – Details im Debug';" },
+        { "type": "Button", "caption": "Eingang HDMI 1", "onClick": "echo SamsungTizen_SetInput($id, 'HDMI1') ? 'OK' : 'Nicht angekommen – Details im Debug';" },
+        { "type": "Button", "caption": "Eingang HDMI 2", "onClick": "echo SamsungTizen_SetInput($id, 'HDMI2') ? 'OK' : 'Nicht angekommen – Details im Debug';" },
+        { "type": "Button", "caption": "Eingang jetzt abfragen", "onClick": "echo SamsungTizen_UpdateStatus($id);" },
+        { "type": "Button", "caption": "Verbindungs-Token löschen", "confirm": "Beim nächsten Tastenbefehl fragt der Fernseher neu um Erlaubnis. Fortfahren?", "onClick": "SamsungTizen_ResetKey($id);" },
+        { "type": "Button", "caption": "Alte Variablen löschen (Token, Apps, RunningApp, Channel)", "confirm": "Diese vier Variablen werden nicht mehr benutzt. Endgültig löschen?", "onClick": "echo SamsungTizen_RemoveOldVariables($id) . ' Variablen gelöscht';" }
     ],
-    "status":
-    [
-        { "code": 102, "icon": "active", "caption": "Connection Success!" },
-        { "code": 104, "icon": "active", "caption": "Connection Lost!" },
-        { "code": 203, "icon": "error", "caption": "Internal Error!" }
-
+    "status": [
+        { "code": 102, "icon": "active", "caption": "Aktiv" },
+        { "code": 104, "icon": "inactive", "caption": "Nicht aktiv" },
+        { "code": 201, "icon": "error", "caption": "SmartThings lehnt den Zugangsschlüssel ab (401) – Ein/Aus funktioniert weiter" },
+        { "code": 202, "icon": "error", "caption": "SmartThings verlangt einen bezahlten API-Tarif (402) – Ein/Aus funktioniert weiter" },
+        { "code": 203, "icon": "error", "caption": "SmartThings: kein Zugriff auf dieses Gerät (403), Geräte-ID prüfen" }
     ]
 }

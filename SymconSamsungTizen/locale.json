@@ -1,30 +1,32 @@
 {
-  "translations": {
-    "de": {
-      "TV Settings": "TV-Einstellungen",
-      "Host": "IP-Adresse",
-      "MAC Address (XX:XX:XX:XX:XX:XX)": "Physische Adresse (MAC) Format = XX:XX:XX:XX:XX:XX",
-      "use SSL": "SSL verwenden",
-      "Time to wait between single Keys": "Zeit zwischen einzelnen Tasten",
-      "Check Service online every": "Zeitinterval zum überpüfen ob der Fernseher online ist",
-      "Sec": "Sek",
-      "WOL Settings": "\"Wake on LAN\" Einstellungen",
-      "Classless Inter-Domain Routing (MASK: 255.255.255.0 ==> 24 (3 Byte * 8 Bit))": "Subnetmaske als Präfix (Maske: 255.255.255.0 ==> 24 (3 Byte * 8 Bit))",
-      "WoL Port": "\"Wake on LAN\"-Port (Standart = 9)",
-      "WoL alternative software": "Alternative Software",
-      "Path": "Pfad",
-      "Start-Parameter": "Start-Parameter",
-
-      "Wake Up!": "Aufwecken",
-      "Power Off": "Auschalten",
-      "Toggle Power": "Schaltzustand wechseln",
-      "Send 1,2,3,Enter": "Senden 1,2,3,Enter",
-
-      "Connection Success!": "Verbunden",
-      "Connection Lost!": "Verbindung verloren",
-      "Internal Error!": "Interner Fehler",
-
-      "Broadcast Address": "Broadcast Adresse"
+    "translations": {
+        "en": {
+            "Aktiv": "Active",
+            "Nicht aktiv": "Inactive",
+            "IP-Adresse des Fernsehers": "IP address of the TV",
+            "MAC-Adresse (zum Einschalten)": "MAC address (for switching on)",
+            "SmartThings: Eingang lesen und umschalten": "SmartThings: read and switch the input",
+            "Zugangsschlüssel (SmartThings-Token)": "Access key (SmartThings token)",
+            "Geräte-ID (deviceId des Fernsehers)": "Device ID (deviceId of the TV)",
+            "Namen der Eingänge": "Names of the inputs",
+            "Weitere Einstellungen": "More settings",
+            "Ein/Aus zusätzlich abfragen alle": "Additionally poll on/off every",
+            "Eingang abfragen alle": "Poll input every",
+            "Broadcast-Adresse (leer = automatisch)": "Broadcast address (empty = automatic)",
+            "Verschlüsselte Verbindung (Modelle ab 2018)": "Encrypted connection (models from 2018)",
+            "Pause zwischen Tasten": "Pause between keys",
+            "Einschalten": "Switch on",
+            "Ausschalten": "Switch off",
+            "Eingang HDMI 1": "Input HDMI 1",
+            "Eingang HDMI 2": "Input HDMI 2",
+            "Eingang jetzt abfragen": "Poll input now",
+            "Verbindungs-Token löschen": "Delete connection token",
+            "Beim nächsten Tastenbefehl fragt der Fernseher neu um Erlaubnis. Fortfahren?": "The TV will ask for permission again on the next key command. Continue?",
+            "Alte Variablen löschen (Token, Apps, RunningApp, Channel)": "Delete old variables (Token, Apps, RunningApp, Channel)",
+            "Diese vier Variablen werden nicht mehr benutzt. Endgültig löschen?": "These four variables are no longer used. Delete permanently?",
+            "SmartThings lehnt den Zugangsschlüssel ab (401) – Ein/Aus funktioniert weiter": "SmartThings rejects the access key (401) – on/off keeps working",
+            "SmartThings verlangt einen bezahlten API-Tarif (402) – Ein/Aus funktioniert weiter": "SmartThings requires a paid API plan (402) – on/off keeps working",
+            "SmartThings: kein Zugriff auf dieses Gerät (403), Geräte-ID prüfen": "SmartThings: no access to this device (403), check the device ID"
+        }
     }
-  }
 }
