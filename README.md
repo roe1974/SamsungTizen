@@ -73,7 +73,7 @@ Kommt der Ton nicht aus dem Fernseher, z. B. bei einer Soundbar an HDMI ARC/eARC
 | Power | Boolean | zeigt ein/aus und schaltet |
 | Input | Integer | 0 = aus, unbekannt oder TV-App · 8–11 = HDMI 1–4 · 14 = TV |
 | Volume | Integer | 0–100, nicht bei Soundbar |
-| Mute | Boolean | nicht bei Soundbar |
+| Mute | Boolean | aus, wenn der Fernseher aus ist, nicht bei Soundbar |
 
 Geschaltet wird mit `RequestAction($VariablenID, $Wert)`.
 
@@ -110,6 +110,7 @@ Das Modul schreibt nichts ins Meldungslog. Einzelheiten stehen im Debug-Fenster 
 
 **2.2** (Dezember 2026, roe1974)
 - Neue Einstellung „Ton über Soundbar oder Verstärker“: ohne „Volume“ und „Mute“
+- „Mute“ geht beim Ausschalten des Fernsehers auf aus
 
 **2.1.1** (Dezember 2026, roe1974)
 - Die Variable „Status“ heißt bei neuen Instanzen „Power“, bestehende behalten Name und ID

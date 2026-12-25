@@ -281,6 +281,9 @@ class SamsungTizen extends IPSModule
         }
         if (!$an) {
             $this->SetzeWert('VariableInput', 0);
+            if ($this->VarID('VariableMute') > 0) {
+                $this->SetzeWert('VariableMute', false);             // nach dem Einschalten ist der Ton immer an
+            }
         }
     }
 

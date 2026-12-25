@@ -75,7 +75,7 @@ If the sound does not come from the TV, e.g. with a soundbar on HDMI ARC/eARC, t
 | Power | Boolean | shows and switches power |
 | Input | Integer | 0 = off, unknown or TV app · 8–11 = HDMI 1–4 · 14 = TV |
 | Volume | Integer | 0–100, not with a soundbar |
-| Mute | Boolean | not with a soundbar |
+| Mute | Boolean | off when the TV is off, not with a soundbar |
 
 Switch with `RequestAction($VariableID, $Value)`. The PHP functions are listed in the [German README](README.md#php-befehle).
 
