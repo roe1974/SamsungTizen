@@ -1,7 +1,7 @@
 <?php
 
 /*
- * SamsungTizen 2.1.1 – Samsung-Fernseher: Ein/Aus und Eingang mit Rückmeldung
+ * SamsungTizen 2.2 – Samsung-Fernseher: Ein/Aus und Eingang mit Rückmeldung
  *
  * Umbau des Moduls „Samsung Tizen“ von Swen Babenschneider (Acer90/SamsungTizen, GPL-3.0).
  * Geändert von roe1974, Dezember 2026: https://github.com/roe1974/SamsungTizen (Lizenz unverändert GPL-3.0).
@@ -40,6 +40,7 @@ class SamsungTizen extends IPSModule
         $this->RegisterPropertyBoolean('UseSSL', true);
         $this->RegisterPropertyInteger('Interval', 10);
         $this->RegisterPropertyInteger('Sleep', 400);
+        $this->RegisterPropertyBoolean('Soundbar', false);
 
         $this->RegisterPropertyString('STToken', '');
         $this->RegisterPropertyString('STDeviceID', '');
@@ -71,10 +72,21 @@ class SamsungTizen extends IPSModule
         $this->ProfilAnlegen();
         $this->RegisterVariableBoolean('VariableOnline', 'Power', '~Switch', 0);
         $this->RegisterVariableInteger('VariableInput', 'Input', $this->Profil(), 0);
-        $this->RegisterVariableInteger('VariableVolume', 'Volume', '', 0);
-        $this->RegisterVariableBoolean('VariableMute', 'Mute', '~Switch', 0);
-        foreach (['VariableOnline', 'VariableInput', 'VariableVolume', 'VariableMute'] as $ident) {
-            $this->EnableAction($ident);
+        $this->EnableAction('VariableOnline');
+        $this->EnableAction('VariableInput');
+
+        // Ton über Soundbar oder Verstärker: der Fernseher kennt deren Lautstärke nicht, seine Werte wären falsch
+        if ($this->ReadPropertyBoolean('Soundbar')) {
+            foreach (['VariableVolume', 'VariableMute'] as $ident) {
+                if ($this->VarID($ident) > 0) {
+                    $this->UnregisterVariable($ident);
+                }
+            }
+        } else {
+            $this->RegisterVariableInteger('VariableVolume', 'Volume', '', 0);
+            $this->RegisterVariableBoolean('VariableMute', 'Mute', '~Switch', 0);
+            $this->EnableAction('VariableVolume');
+            $this->EnableAction('VariableMute');
         }
 
         // „Starten“ gibt es seit 2.1 nicht mehr: geschaltet und angezeigt wird über „Power“ (VariableOnline)
@@ -269,6 +281,9 @@ class SamsungTizen extends IPSModule
         }
         if (!$an) {
             $this->SetzeWert('VariableInput', 0);
+            if ($this->VarID('VariableMute') > 0) {
+                $this->SetzeWert('VariableMute', false);             // nach dem Einschalten ist der Ton immer an
+            }
         }
     }
 
@@ -428,13 +443,15 @@ class SamsungTizen extends IPSModule
         }
         $this->SetTimerInterval('InputTimer', max(20, $this->ReadPropertyInteger('STInterval')) * 1000);
 
-        $v = $this->Upnp('GetVolume');
-        if ($v !== null && preg_match('/<CurrentVolume>(\d+)</', $v, $m)) {
-            $this->SetzeWert('VariableVolume', (int) $m[1]);
-        }
-        $v = $this->Upnp('GetMute');
-        if ($v !== null && preg_match('/<CurrentMute>(\w+)</', $v, $m)) {
-            $this->SetzeWert('VariableMute', in_array(strtolower($m[1]), ['1', 'true'], true));
+        if (!$this->ReadPropertyBoolean('Soundbar')) {
+            $v = $this->Upnp('GetVolume');
+            if ($v !== null && preg_match('/<CurrentVolume>(\d+)</', $v, $m)) {
+                $this->SetzeWert('VariableVolume', (int) $m[1]);
+            }
+            $v = $this->Upnp('GetMute');
+            if ($v !== null && preg_match('/<CurrentMute>(\w+)</', $v, $m)) {
+                $this->SetzeWert('VariableMute', in_array(strtolower($m[1]), ['1', 'true'], true));
+            }
         }
 
         if (!$this->StBereit()) {

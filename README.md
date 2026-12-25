@@ -32,7 +32,10 @@ Dieses Repository ist ein Fork von [Acer90/SamsungTizen](https://github.com/Acer
 2. Ist „Samsung Tizen“ aus dem Module Store installiert, dieses zuerst entfernen.
 3. In der Kern-Instanz „Modules“ (Module Control) diese Adresse hinzufügen:
    `https://github.com/roe1974/SamsungTizen`
-4. Eine Instanz „SamsungTizen“ anlegen. Den nötigen Multicast Socket legt das Modul selbst an.
+4. Fragt Symcon, ob das Modul durch das aus dem Module Store ersetzt werden soll: **immer „Nein“.** „Ja“ entfernt dieses Modul und installiert das Original. Abschalten lässt sich die Frage in „Modules“ unter „Erweiterte Einstellungen“ → Haken „Prüfe Transfer zum Store“ entfernen.
+5. Eine Instanz „SamsungTizen“ anlegen. Den nötigen Multicast Socket legt das Modul selbst an.
+
+Neue Versionen gibt es in „Modules“ über „Auf Aktualisierungen prüfen“.
 
 ## Einrichten
 
@@ -51,10 +54,17 @@ Wer homebridge-samsung-tizen verwendet, findet alle vier Werte in der `config.js
 
 1. IP- und MAC-Adresse eintragen, für den Eingang auch Geräte-ID und Token.
 2. Bei Bedarf Namen für die Eingänge vergeben, z. B. „Apple TV“. Sie erscheinen in der Variable „Input“.
-3. „Aktiv“ einschalten und übernehmen.
-4. „Ausschalten“ oder „Einschalten“ in der Instanz testen. Beim ersten Tastenbefehl fragt der Fernseher um Erlaubnis, das mit der Fernbedienung bestätigen.
+3. Läuft der Ton über eine Soundbar oder einen Verstärker, **„Ton über Soundbar oder Verstärker“** anhaken (siehe unten).
+4. „Aktiv“ einschalten und übernehmen.
+5. „Ausschalten“ oder „Einschalten“ in der Instanz testen. Beim ersten Tastenbefehl fragt der Fernseher um Erlaubnis, das mit der Fernbedienung bestätigen.
 
 **Den SmartThings-Token nie veröffentlichen**, auch nicht in Screenshots oder Fehlerberichten.
+
+### Soundbar oder Verstärker
+
+Kommt der Ton nicht aus dem Fernseher, z. B. bei einer Soundbar an HDMI ARC/eARC, regelt die Fernbedienung deren Lautstärke. Der Fernseher meldet dann nur seinen eigenen Wert, der nicht stimmt. Mit dem Haken entfallen deshalb „Volume“ und „Mute“, und das Modul fragt sie nicht mehr ab.
+
+**Achtung:** Vorhandene Variablen „Volume“ und „Mute“ werden dabei gelöscht. Nimmt man den Haken wieder weg, werden sie mit neuen IDs angelegt.
 
 ## Variablen
 
@@ -62,8 +72,8 @@ Wer homebridge-samsung-tizen verwendet, findet alle vier Werte in der `config.js
 |---|---|---|
 | Power | Boolean | zeigt ein/aus und schaltet |
 | Input | Integer | 0 = aus, unbekannt oder TV-App · 8–11 = HDMI 1–4 · 14 = TV |
-| Volume | Integer | 0–100 |
-| Mute | Boolean | |
+| Volume | Integer | 0–100, nicht bei Soundbar |
+| Mute | Boolean | aus, wenn der Fernseher aus ist, nicht bei Soundbar |
 
 Geschaltet wird mit `RequestAction($VariablenID, $Wert)`.
 
@@ -97,6 +107,10 @@ Das Modul schreibt nichts ins Meldungslog. Einzelheiten stehen im Debug-Fenster 
 - **Eingang bleibt auf „–“:** Token abgelaufen oder Geräte-ID falsch, siehe Status der Instanz.
 
 ## Änderungen
+
+**2.2** (Dezember 2026, roe1974)
+- Neue Einstellung „Ton über Soundbar oder Verstärker“: ohne „Volume“ und „Mute“
+- „Mute“ geht beim Ausschalten des Fernsehers auf aus
 
 **2.1.1** (Dezember 2026, roe1974)
 - Die Variable „Status“ heißt bei neuen Instanzen „Power“, bestehende behalten Name und ID

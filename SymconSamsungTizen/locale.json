@@ -5,6 +5,8 @@
             "Nicht aktiv": "Inactive",
             "IP-Adresse des Fernsehers": "IP address of the TV",
             "MAC-Adresse (zum Einschalten)": "MAC address (for switching on)",
+            "Ton über Soundbar oder Verstärker": "Sound via soundbar or amplifier",
+            "Dann gibt es Volume und Mute nicht: Beim Übernehmen werden beide Variablen gelöscht. Beim Abschalten entstehen sie mit neuen IDs.": "Volume and Mute do not exist in this case: both variables are deleted when you apply. If you turn this off, they are created with new IDs.",
             "SmartThings: Eingang lesen und umschalten": "SmartThings: read and switch the input",
             "Zugangsschlüssel (SmartThings-Token)": "Access key (SmartThings token)",
             "Geräte-ID (deviceId des Fernsehers)": "Device ID (deviceId of the TV)",
