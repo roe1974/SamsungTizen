@@ -1,9 +1,12 @@
-{  
-	"id": "{BB7B7219-4B7D-47FC-BD52-61FFE936A284}",  
-	"author": "Swen Babenschneider",  
-	"name": "Samsung Tizen Modules",  
-	"url": "babenschneider.net",
-	"version": "1.0.0.1",  
-	"build": 2,  
-	"date": 1646475339
+{
+    "id": "{BB7B7219-4B7D-47FC-BD52-61FFE936A284}",
+    "author": "Swen Babenschneider, roe1974",
+    "name": "Samsung Tizen Modules",
+    "url": "https://github.com/roe1974/SamsungTizen",
+    "compatibility": {
+        "version": "8.0"
+    },
+    "version": "2.1",
+    "build": 23,
+    "date": 1798149872
 }
