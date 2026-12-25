@@ -1,7 +1,7 @@
 <?php
 
 /*
- * SamsungTizen 2.1 – Samsung-Fernseher: Ein/Aus und Eingang mit Rückmeldung
+ * SamsungTizen 2.1.1 – Samsung-Fernseher: Ein/Aus und Eingang mit Rückmeldung
  *
  * Umbau des Moduls „Samsung Tizen“ von Swen Babenschneider (Acer90/SamsungTizen, GPL-3.0).
  * Geändert von roe1974, Dezember 2026: https://github.com/roe1974/SamsungTizen (Lizenz unverändert GPL-3.0).
@@ -69,7 +69,7 @@ class SamsungTizen extends IPSModule
         parent::ApplyChanges();
 
         $this->ProfilAnlegen();
-        $this->RegisterVariableBoolean('VariableOnline', 'Status', '~Switch', 0);
+        $this->RegisterVariableBoolean('VariableOnline', 'Power', '~Switch', 0);
         $this->RegisterVariableInteger('VariableInput', 'Input', $this->Profil(), 0);
         $this->RegisterVariableInteger('VariableVolume', 'Volume', '', 0);
         $this->RegisterVariableBoolean('VariableMute', 'Mute', '~Switch', 0);
@@ -77,7 +77,7 @@ class SamsungTizen extends IPSModule
             $this->EnableAction($ident);
         }
 
-        // „Starten“ gibt es seit 2.1 nicht mehr: geschaltet und angezeigt wird über „Status“
+        // „Starten“ gibt es seit 2.1 nicht mehr: geschaltet und angezeigt wird über „Power“ (VariableOnline)
         if ($this->VarID('VariableRun') > 0) {
             $this->UnregisterVariable('VariableRun');
         }

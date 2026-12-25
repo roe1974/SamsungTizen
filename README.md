@@ -60,7 +60,7 @@ Wer homebridge-samsung-tizen verwendet, findet alle vier Werte in der `config.js
 
 | Name | Typ | |
 |---|---|---|
-| Status | Boolean | zeigt ein/aus und schaltet |
+| Power | Boolean | zeigt ein/aus und schaltet |
 | Input | Integer | 0 = aus, unbekannt oder TV-App · 8–11 = HDMI 1–4 · 14 = TV |
 | Volume | Integer | 0–100 |
 | Mute | Boolean | |
@@ -83,7 +83,8 @@ SamsungTizen_ResetKey($id);                    // Verbindungs-Token löschen
 ## Umstieg vom Original
 
 - Modul-GUID, Präfix und Idents sind unverändert.
-- „Status“, „Input“, „Volume“ und „Mute“ werden weiterverwendet. **„Starten“ wird automatisch gelöscht**, geschaltet wird jetzt über „Status“. Skripte und Visualisierungen vorher anpassen.
+- „Status“, „Input“, „Volume“ und „Mute“ werden mit ihren IDs weiterverwendet. „Status“ behält dabei seinen Namen, bei neuen Instanzen heißt die Variable **„Power“**. Sie kann jederzeit umbenannt werden.
+- **„Starten“ wird automatisch gelöscht**, geschaltet wird jetzt über „Power“ bzw. „Status“. Skripte und Visualisierungen vorher anpassen.
 - „Token“, „Apps“, „RunningApp“ und „Channel“ werden nicht mehr gebraucht und lassen sich mit einem Knopf in der Instanz löschen.
 - Der alte WebSocket Client wird nicht mehr verwendet. Hängt nichts anderes daran, kann er gelöscht werden.
 
@@ -96,6 +97,9 @@ Das Modul schreibt nichts ins Meldungslog. Einzelheiten stehen im Debug-Fenster 
 - **Eingang bleibt auf „–“:** Token abgelaufen oder Geräte-ID falsch, siehe Status der Instanz.
 
 ## Änderungen
+
+**2.1.1** (Dezember 2026, roe1974)
+- Die Variable „Status“ heißt bei neuen Instanzen „Power“, bestehende behalten Name und ID
 
 **2.1** (Dezember 2026, roe1974)
 - „Status“ schaltet und zeigt an, „Starten“ entfällt

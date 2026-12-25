@@ -62,7 +62,7 @@ Some button messages in the instance are in German only.
 
 | Name | Type | |
 |---|---|---|
-| Status | Boolean | shows and switches power |
+| Power | Boolean | shows and switches power |
 | Input | Integer | 0 = off, unknown or TV app · 8–11 = HDMI 1–4 · 14 = TV |
 | Volume | Integer | 0–100 |
 | Mute | Boolean | |
@@ -72,7 +72,8 @@ Switch with `RequestAction($VariableID, $Value)`. The PHP functions are listed i
 ## Upgrading from the original
 
 - Module GUID, prefix and idents are unchanged.
-- **"Starten" is deleted automatically**, power is now switched via "Status". Adapt scripts and visualisations first.
+- "Status", "Input", "Volume" and "Mute" are kept with their IDs. "Status" keeps its name, in new instances the variable is called **"Power"**. You can rename it at any time.
+- **"Starten" is deleted automatically**, power is now switched via "Power" or "Status". Adapt scripts and visualisations first.
 - "Token", "Apps", "RunningApp" and "Channel" are no longer used and can be deleted with a button in the instance.
 
 ## License
