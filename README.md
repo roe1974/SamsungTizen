@@ -15,7 +15,7 @@ Dieses Repository ist ein Fork von [Acer90/SamsungTizen](https://github.com/Acer
 ## Bitte zuerst lesen
 
 - **Ersatz, kein Zusatz.** Das Modul verwendet dieselben Kennungen (GUID) wie „Samsung Tizen“ aus dem Module Store und kann nicht gleichzeitig mit ihm installiert sein.
-- **Eingang nur mit SmartThings-Token.** Tokens, die seit dem 30.12.2024 erstellt werden, gelten nur 24 Stunden. Dauerhaft funktioniert der Eingang daher nur mit einem älteren Token, und auch das nur, solange Samsung diese weiter zulässt. Ein/Aus, Lautstärke und Stumm brauchen kein SmartThings.
+- **Eingang nur mit SmartThings-Token.** Tokens, die seit dem 30.12.2024 erstellt werden, gelten nur 24 Stunden. Dauerhaft funktioniert der Eingang daher nur mit einem älteren Token, und auch das nur, solange Samsung diese weiter zulässt (Quellen: [SmartThings-Dokumentation](https://developer.smartthings.com/docs/getting-started/authorization-and-permissions), [Ankündigung zu alten Tokens](https://community.smartthings.com/t/update-on-long-lived-personal-access-tokens-pats-expiration-delayed-new-features-coming/314618)). **Einen alten Token daher nicht löschen**, er lässt sich nicht ersetzen. Ein/Aus, Lautstärke und Stumm brauchen kein SmartThings.
 - **Getestet** bisher nur mit zwei Fernsehern unter Symcon 9.1 (Docker).
 - **Entfallen** gegenüber dem Original: Apps starten und auflisten, Webseite öffnen, Kanalwahl.
 

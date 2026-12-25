@@ -15,7 +15,7 @@ This repository is a fork of [Acer90/SamsungTizen](https://github.com/Acer90/Sam
 ## Please read first
 
 - **A replacement, not an add-on.** The module uses the same GUIDs as "Samsung Tizen" from the Module Store and cannot be installed alongside it.
-- **Input needs a SmartThings token.** Tokens created since 30 December 2024 are valid for 24 hours only, so the input works permanently only with an older token, and only as long as Samsung keeps accepting those. Power, volume and mute do not need SmartThings.
+- **Input needs a SmartThings token.** Tokens created since 30 December 2024 are valid for 24 hours only, so the input works permanently only with an older token, and only as long as Samsung keeps accepting those (sources: [SmartThings documentation](https://developer.smartthings.com/docs/getting-started/authorization-and-permissions), [announcement on old tokens](https://community.smartthings.com/t/update-on-long-lived-personal-access-tokens-pats-expiration-delayed-new-features-coming/314618)). **So do not delete an old token**, it cannot be replaced. Power, volume and mute do not need SmartThings.
 - **Tested** so far with two TVs only, on Symcon 9.1 (Docker).
 - **Removed** compared to the original: starting and listing apps, opening a web page, channel selection.
 
