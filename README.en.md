@@ -32,7 +32,10 @@ This repository is a fork of [Acer90/SamsungTizen](https://github.com/Acer90/Sam
 2. If "Samsung Tizen" from the Module Store is installed, remove it first.
 3. Add this address in the core instance "Modules" (Module Control):
    `https://github.com/roe1974/SamsungTizen`
-4. Create a "SamsungTizen" instance. The module creates the required Multicast Socket itself.
+4. If Symcon asks whether to replace the module with the one from the Module Store: **always answer "No".** "Yes" removes this module and installs the original. To turn the question off, open the advanced settings in "Modules" and untick the store transfer check for this module.
+5. Create a "SamsungTizen" instance. The module creates the required Multicast Socket itself.
+
+New versions are available in "Modules" via the check for updates.
 
 ## Setup
 
@@ -51,12 +54,19 @@ If you use homebridge-samsung-tizen, all four values are in its `config.json`: `
 
 1. Enter IP and MAC address, for the input also device ID and token.
 2. Optionally name the inputs, e.g. "Apple TV". The names appear in the variable "Input".
-3. Tick "Active" and apply.
-4. Test "Switch off" or "Switch on" in the instance. On the first key command the TV asks for permission, confirm with the remote control.
+3. If the sound goes through a soundbar or an amplifier, tick **"Sound via soundbar or amplifier"** (see below).
+4. Tick "Active" and apply.
+5. Test "Switch off" or "Switch on" in the instance. On the first key command the TV asks for permission, confirm with the remote control.
 
 Some button messages in the instance are in German only.
 
 **Never publish your SmartThings token**, not even in screenshots or bug reports.
+
+### Soundbar or amplifier
+
+If the sound does not come from the TV, e.g. with a soundbar on HDMI ARC/eARC, the remote control changes the soundbar's volume. The TV then only reports its own value, which is wrong. With this option "Volume" and "Mute" are left out and no longer polled.
+
+**Note:** Existing "Volume" and "Mute" variables are deleted. If you untick the option again, they are created with new IDs.
 
 ## Variables
 
@@ -64,8 +74,8 @@ Some button messages in the instance are in German only.
 |---|---|---|
 | Power | Boolean | shows and switches power |
 | Input | Integer | 0 = off, unknown or TV app · 8–11 = HDMI 1–4 · 14 = TV |
-| Volume | Integer | 0–100 |
-| Mute | Boolean | |
+| Volume | Integer | 0–100, not with a soundbar |
+| Mute | Boolean | not with a soundbar |
 
 Switch with `RequestAction($VariableID, $Value)`. The PHP functions are listed in the [German README](README.md#php-befehle).
 

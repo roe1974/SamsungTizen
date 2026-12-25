@@ -3,6 +3,8 @@
         { "type": "CheckBox", "name": "Active", "caption": "Aktiv" },
         { "type": "ValidationTextBox", "name": "IPAddress", "caption": "IP-Adresse des Fernsehers" },
         { "type": "ValidationTextBox", "name": "MACAddress", "caption": "MAC-Adresse (zum Einschalten)" },
+        { "type": "CheckBox", "name": "Soundbar", "caption": "Ton über Soundbar oder Verstärker" },
+        { "type": "Label", "caption": "Dann gibt es Volume und Mute nicht: Beim Übernehmen werden beide Variablen gelöscht. Beim Abschalten entstehen sie mit neuen IDs." },
         { "type": "Label", "caption": "SmartThings: Eingang lesen und umschalten" },
         { "type": "PasswordTextBox", "name": "STToken", "caption": "Zugangsschlüssel (SmartThings-Token)" },
         { "type": "ValidationTextBox", "name": "STDeviceID", "caption": "Geräte-ID (deviceId des Fernsehers)" },
