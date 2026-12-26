@@ -1,10 +1,10 @@
 <?php
 
 /*
- * SamsungTizen 2.2 – Samsung-Fernseher: Ein/Aus und Eingang mit Rückmeldung
+ * SamsungTizen 2.2.1 – Samsung-Fernseher: Ein/Aus und Eingang mit Rückmeldung
  *
  * Umbau des Moduls „Samsung Tizen“ von Swen Babenschneider (Acer90/SamsungTizen, GPL-3.0).
- * Geändert von roe1974, Dezember 2026: https://github.com/roe1974/SamsungTizen (Lizenz unverändert GPL-3.0).
+ * Geändert von roe1974, Dezember 2026: https://github.com/roe1974/Symcon-SamsungTizen (Lizenz unverändert GPL-3.0).
  * Arbeitsweise nach dem Vorbild von homebridge-samsung-tizen 6.3 (Octavian Ruda, MIT):
  *   Ein/Aus lesen     lokal: SSDP-Meldungen des Fernsehers (kommen sofort) + regelmäßige Abfrage http://<TV>:8001/api/v2/
  *   Einschalten       lokal: Wake-on-LAN, im Standby KEY_POWER

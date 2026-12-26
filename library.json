@@ -2,11 +2,11 @@
     "id": "{BB7B7219-4B7D-47FC-BD52-61FFE936A284}",
     "author": "Swen Babenschneider, roe1974",
     "name": "Samsung Tizen Modules",
-    "url": "https://github.com/roe1974/SamsungTizen",
+    "url": "https://github.com/roe1974/Symcon-SamsungTizen",
     "compatibility": {
         "version": "8.0"
     },
-    "version": "2.2",
-    "build": 25,
-    "date": 1798196226
+    "version": "2.2.1",
+    "build": 26,
+    "date": 1798318356
 }
