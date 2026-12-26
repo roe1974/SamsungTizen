@@ -31,7 +31,7 @@ Dieses Repository ist ein Fork von [Acer90/SamsungTizen](https://github.com/Acer
 1. **Backup von Symcon erstellen.**
 2. Ist „Samsung Tizen“ aus dem Module Store installiert, dieses zuerst entfernen.
 3. In der Kern-Instanz „Modules“ (Module Control) diese Adresse hinzufügen:
-   `https://github.com/roe1974/SamsungTizen`
+   `https://github.com/roe1974/Symcon-SamsungTizen`
 4. Fragt Symcon, ob das Modul durch das aus dem Module Store ersetzt werden soll: **immer „Nein“.** „Ja“ entfernt dieses Modul und installiert das Original. Abschalten lässt sich die Frage in „Modules“ unter „Erweiterte Einstellungen“ → Haken „Prüfe Transfer zum Store“ entfernen.
 5. Eine Instanz „SamsungTizen“ anlegen. Den nötigen Multicast Socket legt das Modul selbst an.
 
@@ -107,6 +107,9 @@ Das Modul schreibt nichts ins Meldungslog. Einzelheiten stehen im Debug-Fenster 
 - **Eingang bleibt auf „–“:** Token abgelaufen oder Geräte-ID falsch, siehe Status der Instanz.
 
 ## Änderungen
+
+**2.2.1** (Dezember 2026, roe1974)
+- Neue Adresse des Repositorys, sonst unverändert
 
 **2.2** (Dezember 2026, roe1974)
 - Neue Einstellung „Ton über Soundbar oder Verstärker“: ohne „Volume“ und „Mute“

@@ -31,7 +31,7 @@ This repository is a fork of [Acer90/SamsungTizen](https://github.com/Acer90/Sam
 1. **Back up Symcon.**
 2. If "Samsung Tizen" from the Module Store is installed, remove it first.
 3. Add this address in the core instance "Modules" (Module Control):
-   `https://github.com/roe1974/SamsungTizen`
+   `https://github.com/roe1974/Symcon-SamsungTizen`
 4. If Symcon asks whether to replace the module with the one from the Module Store: **always answer "No".** "Yes" removes this module and installs the original. To turn the question off, open the advanced settings in "Modules" and untick the store transfer check for this module.
 5. Create a "SamsungTizen" instance. The module creates the required Multicast Socket itself.
 
